@@ -134,6 +134,21 @@ How a deploy ends:
 - It fails and says it rolled back: the server went back to the release before. Read the output the job printed to see why.
 - It fails and there was no earlier release (the very first deploy): the broken stack is left running so you can look at it. Fix the cause and run the workflow again.
 
+The deploy waits (`up --wait`) for every service with a health check to be healthy, the trace collector included. A collector that can't start, for example because of a mistake in `deploy/poc/otel/xray.yaml` or a feature gate its release doesn't know, fails the deploy, and the deploy rolls back.
+
+#### Upgrading a server built before the hardening release
+
+A server that was set up before this release needs two things before its first deploy of it:
+
+1. Apply Terraform first (`terraform -chdir=deploy/poc/terraform apply`). It makes the CloudWatch log groups and gives the server's role the rights to write to them, to publish metrics and to send traces. Without them, the containers can't start with the `awslogs` log driver, and the deploy fails.
+2. Take the stack down once, by hand. This release gives the `default` and `proxy_api` networks fixed address ranges, and Docker can't change an existing network: Compose stops with an error that the network needs to be recreated. Open a session as in step 6, define `dc`, and run:
+
+   ```bash
+   dc down
+   ```
+
+   Never add `-v`: that deletes the volumes, Caddy's certificates among them. MongoDB's data is on the data disk and is not touched either way. Then run the deploy workflow. The site is down from `dc down` until the deploy is healthy.
+
 You can run the outside check yourself at any time. It only reads.
 
 ```bash
@@ -204,6 +219,22 @@ Every alarm emails `alert_email` when it fires and again when it recovers. Do th
 2. Make a few requests to the site, wait about 15 minutes, then open the `roadmap-poc-api-p95` alarm in the CloudWatch console. It must show a p95 value. If it says "insufficient data" and mentions percentile support, CloudWatch doesn't support percentiles on this metric-filter metric, and the slow-API alarm needs a different design (decision H4 in the hardening plan).
 3. `roadmap-poc-site-down` is "OK" (in us-east-1).
 4. `roadmap-poc-backup-missing` is in "alarm" until the first verified backup. It turns "OK" after the first night's 03:00 run.
+5. Check that an alarm can send its email. The alerts topic is encrypted, and CloudWatch needs the KMS key to publish to it. If it can't, the alarm changes state but no email is sent, and nothing else tells you. After you have confirmed the subscription (or both, outside us-east-1), set two alarms to "alarm" by hand:
+
+   ```bash
+   aws cloudwatch set-alarm-state --alarm-name roadmap-poc-api-5xx --state-value ALARM --state-reason test
+   aws cloudwatch set-alarm-state --alarm-name roadmap-poc-site-down --state-value ALARM --state-reason test --region us-east-1
+   ```
+
+   An alarm email must arrive for each within a few minutes. Each alarm goes back to "OK" by itself at its next evaluation (a few minutes), and an "OK" email follows. If no email comes, open the alarm's history in the CloudWatch console: a failed action shows there with the reason.
+6. Check that traces reach X-Ray. Use the site for a minute (only about 1 request in 20 is traced), then:
+
+   ```bash
+   aws xray get-trace-summaries --start-time $(date -u -d '-10 min' +%s) --end-time $(date -u +%s) \
+     --query 'TraceSummaries[].ServiceIds[].Name' --output text
+   ```
+
+   It must list `roadmap-api`. On a Mac, use `$(date -u -v-10M +%s)` for the start time. If it lists nothing, read the collector's log group, `/roadmap-poc/otel-collector`.
 
 | Alarm | It means | Check first |
 | ----- | -------- | ----------- |
@@ -213,6 +244,16 @@ Every alarm emails `alert_email` when it fires and again when it recovers. Do th
 | `roadmap-poc-backup-missing` | No verified backup in 26 hours. | `journalctl -u roadmap-backup.service -n 100` on the server. It includes the `verify-backup` output (steps 8 and 9). |
 | `roadmap-poc-disk-root` | The 30 GB root disk is over 80% full. | `sudo du -xh / --max-depth=2 \| sort -h \| tail`. Look at `/srv/mongo-backup`, Docker's images and `/var/log`. |
 | `roadmap-poc-disk-data` | The data disk (`/srv/mongo`) is over 80% full. | The size of MongoDB's data. Plan more space: grow the volume (step 10), then the file system. |
+
+### Logs
+
+Each service logs to its own CloudWatch Logs group, `/roadmap-poc/<service>`: `api`, `worker`, `pdf`, `caddy`, `clamav` and `otel-collector`. They are kept 30 days. If CloudWatch can't keep up, Docker drops log lines rather than slowing the app down.
+
+MongoDB's log is the exception. It stays on the server, because its slow-query lines can hold values from the queries, such as email addresses and note text. Docker keeps the last 50 MB of it (5 files of 10 MB). Read it in a session on the server:
+
+```bash
+sudo docker logs --since 1h roadmap-poc-mongo-1
+```
 
 ### 8. Times and what is kept
 
@@ -441,11 +482,22 @@ At list prices, per month:
 | t4g.large server (2 vCPU, 8 GB) | $49 |
 | 50 GB of gp3 disk (30 GB root, 20 GB data) | $4 |
 | Public IPv4 address | $3.65 |
-| KMS key | $1 |
-| Route 53 health check, six alarms and CloudWatch logs | about $1 |
+| KMS key | $1 (a second one, $1 more, if `region` is not `us-east-1`) |
+| Monitoring: the health check, six alarms, five custom metrics, logs and traces | about $4 to $6 |
 | S3, ECR, SES and Route 53 | a few dollars |
 
-That is about $61 a month. The PRD said $33. The difference is the larger server, which the memory measurements called for (ClamAV and Chromium can reach 4.5 GiB together), and the charge AWS now makes for every public IPv4 address.
+The monitoring row, at us-east-1 list prices (Route 53, CloudWatch and X-Ray pricing pages, November 2026):
+
+- Route 53 health check on an AWS endpoint, $0.50, plus $1.00 for HTTPS: $1.50.
+- Six standard alarms at $0.10: $0.60.
+- Five custom metrics at $0.30 (`disk_used_percent` for two disks from the agent, `ApiServerErrors` and `ApiResponseTime` from the two metric filters, and `BackupVerified`): $1.50.
+- The agent's PutMetricData calls, one a minute, at $0.01 per 1,000: about $0.45.
+- Log ingestion at $0.50 per GB and storage at $0.03 per GB-month. At POC traffic that is 0.5 to 2 GB a month: $0.25 to $1.05.
+- X-Ray at $5 per million traces. 5% of 20,000 requests a day, plus 5% of the worker's passes, is about 35,000 traces a month: about $0.20.
+
+The free tier (10 alarms, 10 custom metrics, 1 million API requests, 5 GB of logs and 100,000 traces a month) would bring this row to under $2 while it applies. The volumes are estimates for a small team; more traffic mostly adds logs.
+
+That is about $65 a month. The PRD said $33. The difference is the larger server, which the memory measurements called for (ClamAV and Chromium can reach 4.5 GiB together), and the charge AWS now makes for every public IPv4 address.
 
 ### 15. Tear it down
 

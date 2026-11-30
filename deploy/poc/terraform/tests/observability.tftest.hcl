@@ -88,15 +88,15 @@ variables {
   alert_email    = "alerts@example.com"
 }
 
-run "NFR_observability_seven_log_groups_30_days_the_project_key" {
+run "NFR_observability_six_log_groups_30_days_the_project_key" {
   command = plan
 
   assert {
     condition = (
-      toset(keys(aws_cloudwatch_log_group.service)) == toset(["api", "worker", "pdf", "caddy", "clamav", "mongo", "otel-collector"])
+      toset(keys(aws_cloudwatch_log_group.service)) == toset(["api", "worker", "pdf", "caddy", "clamav", "otel-collector"])
       && alltrue([for k, g in aws_cloudwatch_log_group.service : g.name == "/roadmap-poc/${k}"])
     )
-    error_message = "There must be one log group per service, named /roadmap-poc/<service>, for exactly the seven services."
+    error_message = "There must be one log group per service, named /roadmap-poc/<service>, for exactly the six services (mongo's log stays on the server)."
   }
 
   assert {
@@ -116,13 +116,13 @@ run "NFR_observability_the_server_can_write_only_to_its_own_log_groups" {
       length([for s in jsondecode(aws_iam_role_policy.server.policy).Statement : s if contains(s.Action, "logs:PutLogEvents")]) == 1
       && toset(one([for s in jsondecode(aws_iam_role_policy.server.policy).Statement : s.Resource if contains(s.Action, "logs:PutLogEvents")]))
       == toset(flatten([
-        for n in ["api", "worker", "pdf", "caddy", "clamav", "mongo", "otel-collector"] : [
+        for n in ["api", "worker", "pdf", "caddy", "clamav", "otel-collector"] : [
           "arn:aws:logs:us-east-1:111122223333:log-group:/roadmap-poc/${n}",
           "arn:aws:logs:us-east-1:111122223333:log-group:/roadmap-poc/${n}:log-stream:*",
         ]
       ]))
     )
-    error_message = "The log statement's resources must be exactly the seven groups and their streams."
+    error_message = "The log statement's resources must be exactly the six groups and their streams."
   }
 
   assert {
@@ -333,9 +333,69 @@ run "NFR_observability_every_alarm_notifies_on_alarm_and_on_recovery" {
       && aws_sns_topic.alerts.kms_master_key_id == aws_kms_key.main.arn
       && aws_sns_topic_subscription.alerts_email.protocol == "email"
       && aws_sns_topic_subscription.alerts_email.endpoint == "alerts@example.com"
-      && contains(one([for s in jsondecode(aws_kms_key.main.policy).Statement : s.Principal.Service if s.Sid == "SesAndSnsUseTheKeyForThisAccount"]), "cloudwatch.amazonaws.com")
     )
-    error_message = "The alerts topic must be encrypted with the main key, emailed to alert_email, and the key must allow CloudWatch."
+    error_message = "The alerts topic must be encrypted with the main key and emailed to alert_email."
+  }
+
+  # In the default region (us-east-1) all six alarms notify the one alerts topic, on alarm and on recovery.
+  assert {
+    condition = alltrue([
+      for a in concat(
+        [
+          aws_cloudwatch_metric_alarm.api_5xx,
+          aws_cloudwatch_metric_alarm.api_p95,
+          aws_cloudwatch_metric_alarm.site_down,
+          aws_cloudwatch_metric_alarm.backup_missing,
+        ],
+        values(aws_cloudwatch_metric_alarm.disk),
+      ) :
+      a.alarm_actions == toset([aws_sns_topic.alerts.arn]) && a.ok_actions == toset([aws_sns_topic.alerts.arn])
+    ])
+    error_message = "In the default region, each of the six alarms must notify exactly aws_sns_topic.alerts on alarm and on recovery."
+  }
+}
+
+# AWS documents the key policy for alarms that publish to an encrypted topic as a statement for
+# cloudwatch.amazonaws.com with no condition; it doesn't say CloudWatch sends aws:SourceAccount on that call. So
+# CloudWatch gets a statement of its own on both keys, and SES and SNS keep theirs, conditioned on this account.
+run "NFR_observability_both_keys_let_CloudWatch_alarms_publish_with_no_condition" {
+  command = plan
+
+  # Away from us-east-1, so the health topic's key exists too.
+  variables {
+    region = "eu-west-1"
+  }
+
+  assert {
+    condition = alltrue([
+      for policy in [jsondecode(aws_kms_key.main.policy), jsondecode(aws_kms_key.alerts_health[0].policy)] : (
+        length([for s in policy.Statement : s if contains(flatten([try(s.Principal.Service, [])]), "cloudwatch.amazonaws.com")]) == 1
+        && alltrue([
+          for s in policy.Statement : (
+            s.Effect == "Allow"
+            && s.Principal.Service == "cloudwatch.amazonaws.com"
+            && toset(s.Action) == toset(["kms:Decrypt", "kms:GenerateDataKey*"])
+            && s.Resource == "*"
+            && try(s.Condition, null) == null
+          ) if contains(flatten([try(s.Principal.Service, [])]), "cloudwatch.amazonaws.com")
+        ])
+      )
+    ])
+    error_message = "Each key must have exactly one statement for cloudwatch.amazonaws.com: kms:Decrypt and kms:GenerateDataKey* on *, with no condition."
+  }
+
+  assert {
+    condition = (
+      toset(one([for s in jsondecode(aws_kms_key.main.policy).Statement : s.Principal.Service if s.Sid == "SesAndSnsUseTheKeyForThisAccount"]))
+      == toset(["ses.amazonaws.com", "sns.amazonaws.com"])
+      && one([for s in jsondecode(aws_kms_key.main.policy).Statement : s.Condition.StringEquals["aws:SourceAccount"] if s.Sid == "SesAndSnsUseTheKeyForThisAccount"])
+      == "111122223333"
+      && one([for s in jsondecode(aws_kms_key.alerts_health[0].policy).Statement : s.Principal.Service if s.Sid == "SnsUsesTheKeyForThisAccount"])
+      == "sns.amazonaws.com"
+      && one([for s in jsondecode(aws_kms_key.alerts_health[0].policy).Statement : s.Condition.StringEquals["aws:SourceAccount"] if s.Sid == "SnsUsesTheKeyForThisAccount"])
+      == "111122223333"
+    )
+    error_message = "SES and SNS (main key) and SNS (health key) must keep their statements conditioned on aws:SourceAccount."
   }
 }
 
@@ -371,8 +431,6 @@ run "NFR_observability_another_region_gets_its_own_encrypted_us_east_1_topic" {
       && aws_sns_topic.alerts_health[0].kms_master_key_id == aws_kms_key.alerts_health[0].arn
       && aws_kms_key.alerts_health[0].enable_key_rotation == true
       && aws_sns_topic_subscription.alerts_health_email[0].endpoint == "alerts@example.com"
-      && toset(one([for s in jsondecode(aws_kms_key.alerts_health[0].policy).Statement : s.Principal.Service if s.Sid == "CloudWatchAndSnsUseTheKeyForThisAccount"]))
-      == toset(["sns.amazonaws.com", "cloudwatch.amazonaws.com"])
     )
     error_message = "Away from us-east-1 there must be an encrypted (rotating key) roadmap-poc-alerts-health topic with an email subscription."
   }

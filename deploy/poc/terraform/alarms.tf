@@ -41,14 +41,22 @@ resource "aws_kms_key" "alerts_health" {
         Resource  = "*"
       },
       {
-        Sid       = "CloudWatchAndSnsUseTheKeyForThisAccount"
+        Sid       = "SnsUsesTheKeyForThisAccount"
         Effect    = "Allow"
-        Principal = { Service = ["sns.amazonaws.com", "cloudwatch.amazonaws.com"] }
+        Principal = { Service = "sns.amazonaws.com" }
         Action    = ["kms:GenerateDataKey*", "kms:Decrypt"]
         Resource  = "*"
         Condition = {
           StringEquals = { "aws:SourceAccount" = local.account_id }
         }
+      },
+      {
+        # The site-down alarm publishes here. No condition, as for the main key (kms.tf says why).
+        Sid       = "CloudWatchAlarmsPublishToTheAlertsTopic"
+        Effect    = "Allow"
+        Principal = { Service = "cloudwatch.amazonaws.com" }
+        Action    = ["kms:Decrypt", "kms:GenerateDataKey*"]
+        Resource  = "*"
       },
     ]
   })

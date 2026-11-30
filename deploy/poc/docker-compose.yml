@@ -101,6 +101,8 @@ services:
       dockerfile: apps/api/Dockerfile
     image: roadmap-api:poc
     restart: unless-stopped
+    # Above the API's 60 s shutdown timeout, which is above the longest request (a PDF waits up to PDF_TIMEOUT_MS, 60 s).
+    stop_grace_period: 70s
     env_file: ${API_ENV_FILE:-api.env}
     # Production needs these (the API refuses to start otherwise), so they are fixed here, not in api.env.
     environment:

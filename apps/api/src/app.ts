@@ -48,6 +48,8 @@ import { addressMatcher } from './trusted-proxy.ts';
 export interface AppDeps {
   config: Config;
   db: Db;
+  /** Where the request log goes; when set, the app logs even outside production (tests read it). */
+  logStream?: NodeJS.WritableStream;
   /** Clock for session lifetimes; tests replace it. */
   now?: () => Date;
   /** Replaces global fetch; used only by the breached-password check. */
@@ -97,7 +99,10 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const isTrustedProxy = addressMatcher(deps.config.trustedProxyCidrs);
   const trustCaddyOneHop = (address: string, hop: number) => hop < 1 && isTrustedProxy(address);
   const app = Fastify({
-    logger: production ? { serializers: { req: serializeRequest } } : false,
+    logger:
+      production || deps.logStream
+        ? { serializers: { req: serializeRequest }, ...(deps.logStream ? { stream: deps.logStream } : {}) }
+        : false,
     trustProxy: production ? trustCaddyOneHop : false,
   });
   app.setValidatorCompiler(validatorCompiler);
@@ -145,6 +150,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     '/api/health',
     {
       config: { auth: { level: 'public' } },
+      // The container health check calls this about every 5 seconds; logging each call would bury real requests.
+      logLevel: 'silent',
       schema: { response: { 200: z.object({ status: z.literal('ok') }) } },
     },
     () => ({ status: 'ok' as const }),

@@ -95,6 +95,8 @@ export interface TestApp {
 }
 
 export interface TestAppOptions {
+  /** Makes the app log its requests to this stream. */
+  logStream?: NodeJS.WritableStream;
   /** Registers extra routes before the app is ready. */
   routes?: (app: FastifyInstance) => void;
   /** Clock for the session store. */
@@ -165,6 +167,7 @@ export async function makeTestApp(opts: TestAppOptions = {}): Promise<TestApp> {
     config,
     db: opts.wrapDb ? opts.wrapDb(db) : db,
     mailer: mail,
+    ...(opts.logStream ? { logStream: opts.logStream } : {}),
     ...(opts.sesClient ? { sesClient: opts.sesClient } : {}),
     objectStore: opts.objectStore ?? files,
     scanner: opts.scanner ?? scanner,

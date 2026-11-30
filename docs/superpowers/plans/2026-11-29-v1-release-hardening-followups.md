@@ -22,6 +22,7 @@ Each of these is a choice the plan or the PRD didn't make, or a place where the 
 | R12 | Caddy strips `traceparent` and `tracestate` from requests to the API. Caddy gets 70 s to stop, and awslogs runs non-blocking with a 4 MB buffer. | Public clients shouldn't be able to force sampling. Caddy was killed after 10 s, before the API had drained. A slow CloudWatch Logs could otherwise stall the apps. | Log lines are dropped if the 4 MB buffer fills. |
 | R13 | X-Ray isn't encrypted with the customer-managed key yet. | The writer's KMS rights can't be proven without AWS, and a wrong policy would silently drop every trace. | Traces are stored with X-Ray's default encryption for now. |
 | R14 | Parked: CI's collector check could pass by mistake if reading the AWS override's command failed and returned nothing. | The job writes the settings files first, so it works as written. | A broken override could pass that one CI step. The deploy itself would still fail. |
+| R15 | CI's metadata guard check counts any HTTP answer as "reached", and only curl's timeout (exit 28) as "blocked". | On GitHub the runner's metadata service answered 401, which the first version read as unreachable. | None. |
 
 ## Measured
 
@@ -60,8 +61,6 @@ Each of these is a choice the plan or the PRD didn't make, or a place where the 
 **CI checks**
 - A `grep` that errors (exit 2) inside the secrets check counts as no match.
 - The secrets file doesn't list the run's passwords or TOTP secret. Request bodies aren't traced.
-- The metadata guard's negative check accepts any failure as "blocked". The positive check before it makes this low-risk.
-- Pulling busybox prints progress into the log.
 - A High ZAP finding can be put on the allow-list, and no test covers one.
 - The stale allow-list check could flake if the spider misses a passive finding.
 - A test fixture labels a Low alert "Low (Medium)".

@@ -421,24 +421,29 @@ jobs:
       - name: "NFR IMDS guard: other containers can't reach the metadata service"
         # GitHub's runners are Azure VMs, whose metadata service is also at 169.254.169.254, so the real guard can be
         # proven here: first a throwaway container reaches it, then the guard goes on and only the API still can.
+        # "Reaches" means any HTTP answer: the runner's service may refuse the request (401) and still prove the path.
+        # Blocked means curl's timeout (exit 28), as the guard drops the packets; any other failure proves nothing.
         run: |
           set -euo pipefail
           url='http://169.254.169.254/metadata/instance?api-version=2021-02-01'
-          busybox=busybox:1.37.0@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
-          other() { docker run --rm --network roadmap-poc_default "$busybox" wget -q -T 5 -O /dev/null --header 'Metadata: true' "$url"; }
+          curl_image=curlimages/curl:8.11.1@sha256:c1fe1679c34d9784c1b0d1e5f62ac0a79fca01fb6377cdd33e90473c6f9f9a69
+          docker pull -q "$curl_image" >/dev/null
+          other() { docker run --rm --network roadmap-poc_default "$curl_image" -s -o /dev/null -m 5 -H 'Metadata: true' "$url"; }
           if ! other; then
             echo "the runner's metadata service isn't reachable from containers, so this check proves nothing" >&2
             exit 1
           fi
           sudo deploy/poc/host/imds-guard
-          if other; then
-            echo "a throwaway container still reached the metadata service after the guard" >&2
+          code=0
+          other || code=$?
+          if [ "$code" != 28 ]; then
+            echo "after the guard, a throwaway container's request ended with curl exit $code, not a timeout (28)" >&2
             exit 1
           fi
           # shellcheck disable=SC2016 # the script is JavaScript for node inside the container
           $COMPOSE exec -T api node -e '
             fetch(process.argv[1], { headers: { Metadata: "true" }, signal: AbortSignal.timeout(10000) })
-              .then((r) => { if (!r.ok) throw new Error("status " + r.status); })
+              .then((r) => { console.log("the API reached the metadata service (HTTP " + r.status + ")"); })
               .catch((e) => { console.error("the API could not reach the metadata service: " + e.message); process.exit(1); });
           ' "$url"
           sudo deploy/poc/host/imds-guard

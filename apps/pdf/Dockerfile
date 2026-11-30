@@ -27,7 +27,9 @@ COPY --from=build /repo/apps/pdf/src ./src
 COPY --from=build /repo/apps/pdf/dist ./dist
 # Only Chromium's headless shell (what chromium.launch() runs in headless mode) and the system packages it needs,
 # both from the playwright-core version in the lockfile, so the browser matches the library.
+# Then Debian's security fixes, so the image doesn't wait on the node base image for them.
 RUN node node_modules/playwright-core/cli.js install --with-deps --only-shell chromium \
+  && apt-get update && apt-get upgrade -y --no-install-recommends \
   && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/* /tmp/* \
   && chmod -R a+rX /ms-playwright
 # The image only runs node: drop npm, npx and corepack, whose bundled packages carry their own CVEs.

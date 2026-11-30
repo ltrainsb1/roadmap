@@ -109,7 +109,7 @@ test('FR-4.1: the page passes axe with no feed, just after creating, and on a la
   const tabs = page.getByRole('navigation', { name: 'Settings' });
 
   await openCalendarSettings(page);
-  await expect(tabs.getByRole('link')).toHaveText(['Security', 'Email notifications', 'Calendar feed']);
+  await expect(tabs.getByRole('link')).toHaveText(['Profile', 'Security', 'Email notifications', 'Calendar feed']);
   await expect(tabs.getByRole('link', { name: 'Calendar feed' })).toHaveAttribute('aria-current', 'page');
   await expect(page.getByRole('button', { name: 'Create calendar link' })).toBeVisible();
   await expectNoA11yViolations(page);

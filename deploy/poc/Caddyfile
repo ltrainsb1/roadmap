@@ -1,5 +1,8 @@
 {
 	order rate_limit before basicauth
+	# A client that sends no server name gets the site's certificate instead of a TLS error. Java, which OWASP ZAP
+	# runs on, sends none when the host is a bare name like localhost, as the CI scan's target is.
+	default_sni {$DOMAIN}
 }
 
 # Everything a site does: the headers, the API behind /api and the web app's files. The public site and the

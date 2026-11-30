@@ -188,7 +188,7 @@ Every time below is UTC.
 
 | Time  | What runs |
 | ----- | --------- |
-| 03:00 | The backup timer dumps MongoDB to the backup bucket (`mongo/<date>.archive.gz`). It writes the dump to `/srv/mongo-backup` first, which is on the root disk, and removes it after the upload. |
+| 03:00 | The backup timer dumps MongoDB to the backup bucket (`mongo/<date>.archive.gz`), and then `verify-backup` restores that dump into a scratch database and checks it (step 9). It writes the dump to `/srv/mongo-backup` first, which is on the root disk, and removes it after the upload. |
 | 04:00 | The patch timer installs Amazon Linux security updates. It may reboot the server. After a reboot, MongoDB and the app start again by themselves. |
 | 05:00 | Data Lifecycle Manager snapshots the data volume. |
 
@@ -222,6 +222,28 @@ To replace the live data (it drops and rewrites the collections it restores):
 ```bash
 /opt/roadmap/bin/restore-mongo 2026-11-25
 ```
+
+#### Every night's backup is checked
+
+Right after `backup-mongo`, the same service runs `verify-backup`. It restores that night's dump into a scratch database called `restore_check`, then checks that:
+
+- mongorestore restored at least 1 document and reports `0 document(s) failed to restore`;
+- every collection of the live database also exists in `restore_check`.
+
+It drops `restore_check` when it ends, whatever the result. Only when both checks pass does it publish the CloudWatch metric `Roadmap/POC` / `BackupVerified` with the value 1. The "backup missed" alarm fires when no verified backup has been published for 26 hours, so a dump that uploaded but can't be restored raises the alarm too.
+
+If a check fails, the backup service shows as failed and no metric is published:
+
+```bash
+systemctl status roadmap-backup.service
+journalctl -u roadmap-backup.service -n 100
+```
+
+Lines from the check start with `verify-backup:`. To run it by hand for a night (default: today, UTC): `/opt/roadmap/bin/verify-backup 2026-11-25`. If `restore_check` is left behind (the log says it could not drop it), remove it with `mongosh` as root in the mongo container: `db.getSiblingDB("restore_check").dropDatabase()`.
+
+#### The quarterly restore drill
+
+The dump check does not cover the data volume. On the 1st of January, April, July and October a scheduled workflow (`.github/workflows/restore-drill.yml`) opens a GitHub issue, "Quarterly restore drill", from `deploy/poc/restore-drill.md`. Work through its checklist: restore the data volume from the newest snapshot by step 10, time it against the 4-hour recovery time target, check that sign-in and a roadmap work, and fix anything in this runbook that was wrong. GitHub runs scheduled workflows only from the default branch. You can also start the drill any time from the Actions tab.
 
 ### 10. Restore the whole data volume from a snapshot
 

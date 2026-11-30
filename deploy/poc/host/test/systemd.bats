@@ -33,3 +33,11 @@ load helpers
   grep -qx 'RemainAfterExit=yes' "$u"
   grep -qx 'ExecStart=/opt/roadmap/bin/imds-guard' "$u"
 }
+
+@test "NFR backups: the backup service runs backup-mongo and then verify-backup, as two ExecStart lines of a oneshot unit" {
+  u="$HOST_DIR/systemd/roadmap-backup.service"
+  grep -qx 'Type=oneshot' "$u"
+  [ "$(grep -c '^ExecStart=' "$u")" -eq 2 ]
+  [ "$(grep '^ExecStart=' "$u" | sed -n 1p)" = 'ExecStart=/opt/roadmap/bin/backup-mongo' ]
+  [ "$(grep '^ExecStart=' "$u" | sed -n 2p)" = 'ExecStart=/opt/roadmap/bin/verify-backup' ]
+}

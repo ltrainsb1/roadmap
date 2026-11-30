@@ -15,6 +15,16 @@ if [[ "$*" == *mongodump* ]]; then
 fi
 if [[ "$*" == *mongorestore* ]]; then
   cat > "$STUB_RESTORE_STDIN"
+  [[ -z "${STUB_RESTORE_FAIL:-}" ]] || { echo "mongorestore failed" >&2; exit 1; }
+  # mongorestore prints its summary on stderr.
+  echo "${STUB_RESTORE_SUMMARY-5 document(s) restored successfully. 0 document(s) failed to restore.}" >&2
+  exit 0
+fi
+if [[ "$*" == *mongosh* ]]; then
+  # The drop of the scratch database prints nothing; the collection check prints the names missing from it.
+  if [[ "$*" != *dropDatabase* ]]; then
+    [[ -z "${STUB_MISSING_COLLECTIONS:-}" ]] || echo "$STUB_MISSING_COLLECTIONS"
+  fi
   exit 0
 fi
 if [[ "$args" == *" up "* ]]; then

@@ -442,6 +442,12 @@ jobs:
           test -n "$live"
           test "$live" = "$restored"
           test "${live%% *}" -gt 0
+          # verify-backup restores the same backup into restore_check, checks it and drops it. No CloudWatch here.
+          ROADMAP_METRICS=off deploy/poc/host/verify-backup "$date"
+          # shellcheck disable=SC2016 # the single quotes are on purpose: the password is read inside the container
+          dbs=$($COMPOSE exec -T mongo bash -c 'mongosh --quiet -u root -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --eval "db.adminCommand({listDatabases: 1}).databases.forEach(d => print(d.name))"')
+          echo "databases after verify-backup: $dbs"
+          if echo "$dbs" | grep -qx restore_check; then echo "restore_check was not dropped" >&2; exit 1; fi
       - name: Show the stack logs on failure
         if: failure()
         run: $COMPOSE logs --no-color --tail 100

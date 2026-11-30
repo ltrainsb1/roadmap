@@ -1,0 +1,22 @@
+name: Restore drill
+
+# Opens the quarterly restore-drill checklist as an issue. GitHub runs scheduled workflows only from the default
+# branch, so this does nothing until it is merged. Start it by hand any time from the Actions tab.
+on:
+  schedule:
+    - cron: '0 14 1 1,4,7,10 *'
+  workflow_dispatch:
+
+permissions:
+  issues: write
+  contents: read
+
+jobs:
+  open-issue:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - name: Open the drill issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh issue create --title "Quarterly restore drill" --body-file deploy/poc/restore-drill.md

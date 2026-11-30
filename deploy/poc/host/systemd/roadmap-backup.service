@@ -7,3 +7,4 @@ RequiresMountsFor=/srv/mongo
 [Service]
 Type=oneshot
 ExecStart=/opt/roadmap/bin/backup-mongo
+ExecStart=/opt/roadmap/bin/verify-backup

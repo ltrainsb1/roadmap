@@ -1,0 +1,99 @@
+#!/usr/bin/env bash
+# Restores a backup into a scratch database and checks it:   verify-backup [<YYYY-MM-DD>]   (default: today, UTC)
+# 1. restore-mongo <date> --to restore_check restores that night's dump next to the live database.
+# 2. mongorestore's summary must say at least 1 document restored and "0 document(s) failed to restore".
+# 3. Every collection in $MONGO_DB must also exist in restore_check.
+# 4. restore_check is dropped on exit, whatever happened.
+# 5. Only when every check passed, the metric Roadmap/POC BackupVerified = 1 is published to CloudWatch (the alarm
+#    for a missed backup watches it). ROADMAP_METRICS=off skips this step (CI has no CloudWatch).
+# Same settings as backup-mongo and restore-mongo (ROADMAP_ENV_DIR, ROADMAP_ROOT, COMPOSE_PROJECT_NAME,
+# COMPOSE_FILES, COMPOSE_ENV_FILE, the region). The Compose discovery below repeats the one in those two scripts.
+# Messages go to standard error, prefixed "verify-backup:".
+set -euo pipefail
+
+usage() {
+  echo "usage: verify-backup [<YYYY-MM-DD>]" >&2
+  exit 2
+}
+
+[[ $# -le 1 ]] || usage
+date=${1:-$(date -u +%F)}
+[[ "$date" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || usage
+
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+env_dir=${ROADMAP_ENV_DIR:-/run/roadmap}
+root=${ROADMAP_ROOT:-/opt/roadmap}
+project=${COMPOSE_PROJECT_NAME:-roadmap-poc}
+env_file=${COMPOSE_ENV_FILE:-$env_dir/compose.env}
+scratch=restore_check
+
+# shellcheck source-path=SCRIPTDIR source=aws-region
+. "$here/aws-region" || exit 1
+
+fail() {
+  echo "verify-backup: $*" >&2
+  exit 1
+}
+
+# restore-mongo renders compose.env when the server has rebooted since the last deploy, and checks the bucket.
+# Run it first: the Compose settings below need that file and the release in $root/current.
+files=${COMPOSE_FILES:-}
+compose_args=()
+drop_scratch() {
+  # Before the Compose settings are known there is nothing to drop.
+  [[ ${#compose_args[@]} -gt 0 ]] || return 0
+  # shellcheck disable=SC2016 # the single quotes are on purpose: $1 and the password are read inside the container
+  docker compose "${compose_args[@]}" exec -T -u root mongo bash -c \
+    'exec mongosh --quiet -u root -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --eval "db.getSiblingDB(\"$1\").dropDatabase()"' \
+    drop "$scratch" > /dev/null || echo "verify-backup: could not drop $scratch; drop it by hand" >&2
+}
+trap drop_scratch EXIT
+
+set_compose_args() {
+  local f
+  if [[ -z "$files" ]]; then
+    local current
+    current=$(cat "$root/current")
+    files="$root/releases/$current/deploy/poc/docker-compose.yml $root/releases/$current/deploy/poc/docker-compose.aws.yml"
+  fi
+  compose_args=(-p "$project")
+  for f in $files; do compose_args+=(-f "$f"); done
+  compose_args+=(--env-file "$env_file")
+}
+
+# Set up the Compose settings before the restore when the files exist, so a failing restore still drops restore_check.
+if [[ -n "$files" || -s "$root/current" ]]; then set_compose_args; fi
+
+echo "verify-backup: restoring $date into $scratch" >&2
+log=$(mktemp)
+trap 'rm -f -- "$log"; drop_scratch' EXIT
+if ! "$here/restore-mongo" "$date" --to "$scratch" > "$log" 2>&1; then
+  cat "$log" >&2
+  fail "restore of $date failed"
+fi
+cat "$log" >&2
+[[ ${#compose_args[@]} -gt 0 ]] || set_compose_args
+
+# mongorestore's summary: "<n> document(s) restored successfully. <m> document(s) failed to restore."
+restored=$(sed -En 's/(^|.*[^0-9])([0-9]+) document\(s\) restored successfully.*/\2/p' "$log" | tail -n 1)
+failed=$(sed -En 's/(^|.*[^0-9])([0-9]+) document\(s\) failed to restore.*/\2/p' "$log" | tail -n 1)
+[[ -n "$restored" && -n "$failed" ]] || fail "no mongorestore summary in the restore output for $date"
+[[ "$restored" -ge 1 ]] || fail "$date restored 0 documents"
+[[ "$failed" -eq 0 ]] || fail "$date: $failed document(s) failed to restore"
+
+# Collections in the live database that are not in the restored copy.
+# shellcheck disable=SC2016 # the single quotes are on purpose: $1 and the password are read inside the container
+if ! missing=$(docker compose "${compose_args[@]}" exec -T -u root mongo bash -c \
+  'exec mongosh --quiet -u root -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --eval "const have = new Set(db.getSiblingDB(\"$1\").getCollectionNames()); db.getSiblingDB(\"$MONGO_DB\").getCollectionNames().filter(n => !n.startsWith(\"system.\") && !have.has(n)).forEach(n => print(n))"' \
+  check "$scratch"); then
+  fail "could not list the collections to compare"
+fi
+[[ -z "$missing" ]] || fail "collections missing from $scratch: $(echo "$missing" | tr '\n' ' ')"
+
+echo "verify-backup: $date restored $restored document(s), every collection is present" >&2
+if [[ "${ROADMAP_METRICS:-}" == "off" ]]; then
+  echo "verify-backup: ROADMAP_METRICS=off; no metric published" >&2
+else
+  aws cloudwatch put-metric-data --namespace Roadmap/POC --metric-name BackupVerified --value 1 --unit Count
+  echo "verify-backup: published Roadmap/POC BackupVerified" >&2
+fi

@@ -18,5 +18,7 @@ case "$1 $2" in
       mkdir -p "$(dirname "$STUB_S3_DIR/${dst#s3://}")"
       cp "$src" "$STUB_S3_DIR/${dst#s3://}"
     fi ;;
+  "cloudwatch put-metric-data")
+    [[ -z "${STUB_METRIC_FAIL:-}" ]] || { echo "AccessDenied" >&2; exit 1; } ;;
   *) echo "unexpected aws call: $*" >&2; exit 2 ;;
 esac

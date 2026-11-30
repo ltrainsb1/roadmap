@@ -86,6 +86,7 @@ compose_calls() { grep '^docker compose' "$STUB_LOG" || true; }
   # The backup scripts are installed where the service expects them.
   [ -x "$ROADMAP_ROOT/bin/backup-mongo" ]
   [ -x "$ROADMAP_ROOT/bin/restore-mongo" ]
+  [ -x "$ROADMAP_ROOT/bin/verify-backup" ]
   [ -x "$ROADMAP_ROOT/bin/render-env" ]
   [ -f "$ROADMAP_ROOT/bin/env-map" ]
   [ -f "$ROADMAP_ROOT/bin/aws-region" ]

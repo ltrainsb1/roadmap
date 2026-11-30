@@ -8,17 +8,25 @@
 # env_file at /run/roadmap/api.env and worker.env, so this file sets no env_file (Compose would add a second list to
 # the first, not replace it). SES_CONFIGURATION_SET and SES_EVENTS_QUEUE_URL live in those two files too.
 #
-# Every service logs to CloudWatch through Docker's awslogs driver, into the group Terraform made for it
+# Every service but mongo logs to CloudWatch through Docker's awslogs driver, into the group Terraform made for it
 # (terraform/logs.tf). The region is not set here: the driver takes it from the instance's metadata. The server's
-# role can create streams but not groups, so awslogs-create-group is "false".
+# role can create streams but not groups, so awslogs-create-group is "false". The driver runs non-blocking, with a
+# 4 MiB buffer per container: if CloudWatch is slow or away, lines are dropped once the buffer is full, rather than
+# the app stopping on a write to its own stdout.
+x-awslogs-options: &awslogs-options
+  awslogs-create-group: "false"
+  mode: non-blocking
+  max-buffer-size: 4m
+
 services:
+  # Not to CloudWatch: mongod's slow-operation lines can carry query values (email addresses, note text), which must
+  # not leave the server. Docker's local driver keeps at most 5 files of 10 MB; read them with `docker logs`.
   mongo:
     logging:
-      driver: awslogs
+      driver: local
       options:
-        awslogs-group: /roadmap-poc/mongo
-        awslogs-stream: mongo
-        awslogs-create-group: "false"
+        max-size: 10m
+        max-file: "5"
 
   api:
     image: ${REGISTRY:?set REGISTRY}/roadmap-poc-api:${RELEASE:?set RELEASE}
@@ -26,9 +34,9 @@ services:
     logging:
       driver: awslogs
       options:
+        <<: *awslogs-options
         awslogs-group: /roadmap-poc/api
         awslogs-stream: api
-        awslogs-create-group: "false"
 
   # The worker runs the API's image (node dist/worker.js).
   worker:
@@ -37,9 +45,9 @@ services:
     logging:
       driver: awslogs
       options:
+        <<: *awslogs-options
         awslogs-group: /roadmap-poc/worker
         awslogs-stream: worker
-        awslogs-create-group: "false"
 
   pdf:
     image: ${REGISTRY}/roadmap-poc-pdf:${RELEASE}
@@ -47,9 +55,9 @@ services:
     logging:
       driver: awslogs
       options:
+        <<: *awslogs-options
         awslogs-group: /roadmap-poc/pdf
         awslogs-stream: pdf
-        awslogs-create-group: "false"
 
   caddy:
     image: ${REGISTRY}/roadmap-poc-caddy:${RELEASE}
@@ -57,9 +65,9 @@ services:
     logging:
       driver: awslogs
       options:
+        <<: *awslogs-options
         awslogs-group: /roadmap-poc/caddy
         awslogs-stream: caddy
-        awslogs-create-group: "false"
 
   clamav:
     image: ${REGISTRY}/roadmap-poc-clamav:${RELEASE}
@@ -67,17 +75,21 @@ services:
     logging:
       driver: awslogs
       options:
+        <<: *awslogs-options
         awslogs-group: /roadmap-poc/clamav
         awslogs-stream: clamav
-        awslogs-create-group: "false"
 
-  # Traces go to X-Ray: this mount replaces the base file's debug.yaml at the same target.
+  # Traces go to X-Ray: this mount replaces the base file's debug.yaml at the same target. The feature gate is on by
+  # default in this release (v0.51.0, contrib v0.158.0), and is named here so that it stays on: the apps make random
+  # W3C trace ids, and without it the exporter drops every span whose id doesn't start with a recent timestamp, as
+  # X-Ray's own ids do. A release that no longer knows the gate refuses to start, and the deploy rolls back.
   otel-collector:
+    command: ["--config=/etc/otelcol/config.yaml", "--feature-gates=exporter.awsxray.skiptimestampvalidation"]
     logging:
       driver: awslogs
       options:
+        <<: *awslogs-options
         awslogs-group: /roadmap-poc/otel-collector
         awslogs-stream: otel-collector
-        awslogs-create-group: "false"
     volumes:
       - ./otel/xray.yaml:/etc/otelcol/config.yaml:ro

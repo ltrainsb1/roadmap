@@ -74,6 +74,10 @@
 		request_body @not_upload {
 			max_size 1MiB
 		}
+		# A client must not choose whether its request is traced: a sampled traceparent would make the API keep
+		# every span of it. The API starts each trace itself, sampled at TRACE_SAMPLE_RATIO.
+		request_header -traceparent
+		request_header -tracestate
 		reverse_proxy api:3000
 	}
 

@@ -13,7 +13,8 @@
 #   pdf      1g         260 MiB (headless Chromium; at most 2 renders at once, so allow for more). The API refuses
 #                       a PDF of more than 700 rows (MAX_PDF_SIZE): two of that size at once peaked at 785 MiB.
 #   caddy    no limit    22 MiB
-#   worker   256m        50 MiB (after the smoke script and its assignment email; notifications plan, Task 7)
+#   worker   256m       131 MiB (docker stats after the smoke run with every request traced, TRACE_SAMPLE_RATIO=1;
+#                        hardening plan, Task 6. It was 50 MiB before tracing)
 #   otel-collector 256m  133 MiB (cgroup memory.peak after the smoke run with every request traced, TRACE_SAMPLE_RATIO=1;
 #                        its own limiter refuses data at 200 MiB; hardening plan, Task 6)
 # About 2.6 GiB at once, and up to 4.5 GiB if ClamAV and Chromium both reach their limits: size the POC server at
@@ -278,6 +279,8 @@ services:
   # (CI, the plain file); the AWS override mounts xray.yaml, which sends them to X-Ray. It is on default (for its
   # exports and for the API and worker) and pdf_api (for the PDF service, which has no other network it shares with
   # it). No port is published. The image is the AWS distribution of the OpenTelemetry collector (v0.51.0).
+  # host/deploy runs `up --wait`, which waits for this health check too: a collector that can't start (a bad config,
+  # an unknown feature gate) fails the deploy, and the deploy rolls back. The apps themselves only need it started.
   otel-collector:
     image: public.ecr.aws/aws-observability/aws-otel-collector:v0.51.0@sha256:955e240b27d7fd3c7995fd937db4b963975948eb553f656d8c37a564e5b5e07d
     command: ["--config=/etc/otelcol/config.yaml"]
@@ -309,6 +312,9 @@ services:
       dockerfile: deploy/poc/caddy.Dockerfile
     image: roadmap-caddy:poc
     restart: unless-stopped
+    # Caddy finishes the requests in flight on SIGTERM before it exits. Docker's 10 s would kill it while the API (70 s)
+    # is still draining, so it gets as long as the API does.
+    stop_grace_period: 70s
     environment:
       DOMAIN: ${DOMAIN}
     depends_on:

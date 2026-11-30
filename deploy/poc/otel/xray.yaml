@@ -20,7 +20,10 @@ processors:
   batch: {}
 
 exporters:
-  # No region is set: the exporter reads it from the instance metadata (AWS_REGION would also work).
+  # No region is set: the exporter reads it from the instance metadata (AWS_REGION would also work). The apps' trace
+  # ids are random, not X-Ray's timestamp-first ones: the feature gate exporter.awsxray.skiptimestampvalidation (on
+  # by default in this release, and named in the AWS override's command) lets them through. This release has no
+  # config key for it: `skip_timestamp_validation` is refused as an invalid key.
   awsxray: {}
 
 service:

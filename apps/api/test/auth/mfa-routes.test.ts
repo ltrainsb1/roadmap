@@ -1,11 +1,27 @@
 import { authenticator } from 'otplib';
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { decryptSecret } from '../../src/auth/crypto.ts';
+import { LOCK_MS } from '../../src/auth/lockout.ts';
 import { consumeRecoveryCode } from '../../src/auth/recovery.ts';
 import { SESSION_COOKIE } from '../../src/auth/sessions.ts';
 import { scoped, type ScopedDb } from '../../src/db/scoped.ts';
 import type { UserDoc } from '../../src/db/types.ts';
 import { makeTestApp, signInAs, TEST_TOTP_KEY, type TestApp } from '../helpers.ts';
+
+// Lets one test run code inside the recovery-code check, i.e. after the pre-check and before the re-check.
+const recoveryHook = vi.hoisted(() => ({ run: null as null | (() => Promise<void>) }));
+vi.mock('../../src/auth/recovery.ts', async (orig) => {
+  const actual = await orig<typeof import('../../src/auth/recovery.ts')>();
+  return {
+    ...actual,
+    consumeRecoveryCode: async (...args: Parameters<typeof actual.consumeRecoveryCode>) => {
+      const hook = recoveryHook.run;
+      recoveryHook.run = null;
+      await hook?.();
+      return actual.consumeRecoveryCode(...args);
+    },
+  };
+});
 
 const PASSWORD = 'correct horse battery';
 const STEP_MS = 30_000;
@@ -250,7 +266,7 @@ describe('TOTP enrollment (FR-1)', () => {
     expect(wrong.json()).toEqual({ error: 'invalid_code' });
     const doc = await userDoc(u._id);
     expect(doc.pendingTotpSecretEnc).toBeNull();
-    expect(doc.failedLogins).toBe(0);
+    expect(doc.failedLogins).toBe(2); // H7: each failed step-up counts
   });
 
   test('re-enroll: with the current code, start then confirm replaces the secret and recovery codes', async () => {
@@ -558,7 +574,7 @@ describe('R18 step-up with a recovery code (FR-1)', () => {
     expect(res.json<{ recoveryCodes: string[] }>().recoveryCodes).toHaveLength(10);
   });
 
-  test('recovery-codes refuses a spent recovery code, an unknown one, and a missing code with 422, counting nothing', async () => {
+  test('recovery-codes refuses a spent recovery code, an unknown one, and a missing code with 422, each counting one failure', async () => {
     const u = await newUser({ totp: true });
     const full = await signInAs(t.app, t.db, u._id);
     const spent = u.plainRecoveryCodes![2]!;
@@ -569,6 +585,59 @@ describe('R18 step-up with a recovery code (FR-1)', () => {
       expect(res.json()).toEqual({ error: 'invalid_code' });
     }
     expect(await auditFor(u._id, 'auth.recovery.regenerated')).toHaveLength(0);
-    expect((await userDoc(u._id)).failedLogins).toBe(0);
+    expect((await userDoc(u._id)).failedLogins).toBe(4);
+  });
+});
+
+describe('Auth step-up lockout (H7)', () => {
+  const loginAttempt = (email: string) =>
+    t.app.inject({ method: 'POST', url: '/api/auth/login', remoteAddress: ip(), payload: { email, password: PASSWORD } });
+
+  test('Auth step-up: five wrong codes lock the account for 15 minutes', async () => {
+    const u = await newUser({ totp: true });
+    const full = await signInAs(t.app, t.db, u._id);
+    for (let i = 0; i < 5; i++) {
+      const res = await post('/api/auth/recovery-codes', full, { code: wrongCode(u.totpSecret!) });
+      expect(res.statusCode).toBe(422);
+      expect(res.json()).toEqual({ error: 'invalid_code' });
+    }
+    const valid = await post('/api/auth/recovery-codes', full, { code: codeFor(u.totpSecret!) });
+    expect(valid.statusCode).toBe(422);
+    expect(valid.json()).toEqual({ error: 'invalid_code' });
+    const signIn = await loginAttempt(u.email);
+    expect(signIn.statusCode).toBe(401);
+    expect(signIn.json()).toEqual({ error: 'invalid_credentials' });
+    clock = new Date(clock.getTime() + LOCK_MS + 1000);
+    expect((await post('/api/auth/recovery-codes', full, { code: codeFor(u.totpSecret!) })).statusCode).toBe(200);
+  });
+
+  test('Auth step-up: a wrong recovery-code step-up counts too', async () => {
+    const u = await newUser({ totp: true });
+    const full = await signInAs(t.app, t.db, u._id);
+    for (let i = 0; i < 5; i++) {
+      const res = await post('/api/auth/recovery-codes', full, { code: 'AAAAA-AAAAA' });
+      expect(res.statusCode).toBe(422);
+    }
+    const valid = await post('/api/auth/recovery-codes', full, { code: u.plainRecoveryCodes![0]! });
+    expect(valid.statusCode).toBe(422);
+    expect(valid.json()).toEqual({ error: 'invalid_code' });
+    expect((await loginAttempt(u.email)).statusCode).toBe(401);
+    clock = new Date(clock.getTime() + LOCK_MS + 1000);
+    expect((await post('/api/auth/recovery-codes', full, { code: u.plainRecoveryCodes![0]! })).statusCode).toBe(200);
+  });
+});
+
+describe('Auth second step: lock re-check (FR-1)', () => {
+  test('Auth second step: a recovery code is refused if the account locked while it was being checked', async () => {
+    const u = await newUser({ totp: true });
+    const p = await login(u.email);
+    recoveryHook.run = async () => {
+      await s.collection('users').updateOne({ _id: u._id }, { $set: { lockedUntil: new Date(clock.getTime() + LOCK_MS) } });
+    };
+    const res = await post('/api/auth/mfa/recovery', p, { code: u.plainRecoveryCodes![0]! });
+    expect(res.statusCode).toBe(401);
+    expect(res.json()).toEqual({ error: 'invalid_code' });
+    expect(res.cookies.find((c) => c.name === SESSION_COOKIE)).toBeUndefined();
+    expect((await s.collection('sessions').findOne({ userId: u._id }))?.state).toBe('pending_mfa');
   });
 });

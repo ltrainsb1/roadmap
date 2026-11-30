@@ -225,7 +225,9 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
       const actor = req.actor!;
       const now = deps.now();
       if (!(await assertNotLocked(actor.db, actor.userId, now))) throw invalidCode();
-      if (!(await consumeRecoveryCode(actor.db, actor.userId, req.body.code, now))) return failSecondFactor(req, now);
+      const consumed = await consumeRecoveryCode(actor.db, actor.userId, req.body.code, now);
+      // Failures from concurrent guesses may have locked the account while we verified.
+      if (!consumed || !(await assertNotLocked(actor.db, actor.userId, now))) return failSecondFactor(req, now);
       const csrfToken = await completeSignIn(app.sessions, req, reply);
       const user = await loadUser(actor.db, actor.userId);
       return { csrfToken, remainingRecoveryCodes: user.recoveryCodes.filter((c) => c.usedAt === null).length };

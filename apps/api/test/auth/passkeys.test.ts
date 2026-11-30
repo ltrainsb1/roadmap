@@ -261,7 +261,7 @@ describe('passkey registration (FR-1)', () => {
       expect(res.json()).toEqual({ error: 'invalid_code' });
     }
     expect((await s.collection('sessions').findOne({ userId: u._id }))?.webauthnChallenge).toBeUndefined();
-    expect((await userDoc(u._id)).failedLogins).toBe(0);
+    expect((await userDoc(u._id)).failedLogins).toBe(4); // H7: each failed step-up counts
   });
 
   test('R18 step-up: the current TOTP code unlocks options once; the same code is then refused', async () => {
@@ -704,5 +704,34 @@ describe('passkey as second factor (FR-1)', () => {
     const { pending } = await pendingWithOptions(u);
     const res = await post('/api/auth/passkeys/login/verify', pending, { response: {} });
     expect(res.statusCode).toBe(400);
+  });
+});
+
+describe('Auth sessions: a passkey challenge set during sign-in', () => {
+  test("Auth sessions: a passkey challenge set during sign-in can't be used after the session is full", async () => {
+    const u = await newUser({ totp: true });
+    const { credentialId } = await givePasskey(u._id);
+    authOk(credentialId);
+    verifyReg.mockResolvedValue({ verified: false });
+    const pending = await pendingLogin(u.email);
+    expect((await post('/api/auth/passkeys/login/options', pending)).statusCode).toBe(200);
+    const code = authenticator.clone({ epoch: clock.getTime() }).generate(u.totpSecret!);
+    const done = await post('/api/auth/mfa/totp', pending, { code });
+    expect(done.statusCode).toBe(200);
+    const full = sessionOf(done);
+    const before = (await auditFor(u._id, 'auth.login.success')).length;
+
+    // The second-factor passkey route no longer sees a pending session, so it falls to the passwordless branch.
+    const second = await post('/api/auth/passkeys/login/verify', full, assertion(credentialId));
+    expect(second.statusCode).toBe(401);
+    expect(second.json()).toEqual({ error: 'invalid_credentials' });
+    expect(await auditFor(u._id, 'auth.login.success')).toHaveLength(before);
+    expect(verifyAuth).not.toHaveBeenCalled();
+
+    // The leftover challenge must not be usable by the full session to register a passkey either.
+    const reg = await post('/api/auth/passkeys/register/verify', full, { ...assertion(newCred()), name: 'Evil' });
+    expect(reg.statusCode).toBe(422);
+    expect(reg.json()).toEqual({ error: 'invalid_passkey' });
+    expect(verifyReg).not.toHaveBeenCalled();
   });
 });

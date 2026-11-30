@@ -79,6 +79,8 @@ export function createSessionStore(db: Db, opts: { now?: () => Date } = {}) {
             lastSeenAt: t,
             expiresAt: new Date(t.getTime() + lifetimeFor(state)),
           },
+          // A passkey challenge asked for during sign-in must not outlive it.
+          $unset: { webauthnChallenge: '', webauthnChallengeExpiresAt: '' },
         },
       );
       if (matched === 0) throw new Error('session_not_found');

@@ -175,3 +175,18 @@ describe('upgrade, revoke (FR-1)', () => {
     expect(await store().resolve(b.token)).not.toBeNull();
   });
 });
+
+describe('Auth sessions: pending passkey challenge', () => {
+  test('Auth sessions: upgrading a session clears its pending passkey challenge', async () => {
+    const { session } = await store().create(s, userId, 'pending_mfa', meta);
+    await s.collection('sessions').updateOne(
+      { _id: session._id },
+      { $set: { webauthnChallenge: 'chal', webauthnChallengeExpiresAt: new Date(clock.getTime() + 5 * MIN) } },
+    );
+    await store().upgrade(s, session._id, 'full');
+    const doc = (await s.collection('sessions').findOne({ _id: session._id }))!;
+    expect(doc.state).toBe('full');
+    expect(doc).not.toHaveProperty('webauthnChallenge');
+    expect(doc).not.toHaveProperty('webauthnChallengeExpiresAt');
+  });
+});

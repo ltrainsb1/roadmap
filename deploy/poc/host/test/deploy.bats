@@ -91,6 +91,14 @@ compose_calls() { grep '^docker compose' "$STUB_LOG" || true; }
   [ -f "$ROADMAP_ROOT/bin/aws-region" ]
 }
 
+@test "deploy installs the IMDS guard and enables and starts its unit" {
+  run "$HOST_DIR/deploy" rel-new
+  [ "$status" -eq 0 ]
+  [ -x "$ROADMAP_ROOT/bin/imds-guard" ]
+  [ -f "$SYSTEMD_DIR/roadmap-imds-guard.service" ]
+  logged "systemctl enable --now roadmap-imds-guard.service"
+}
+
 @test "deploy keeps only the newest 5 release folders" {
   rm -rf "$ROADMAP_ROOT/releases"/*
   for i in 1 2 3 4 5 6 7; do

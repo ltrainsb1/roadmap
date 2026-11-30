@@ -1,0 +1,13 @@
+[Unit]
+Description=Keep other containers away from the instance metadata service
+After=docker.service
+Requires=docker.service
+PartOf=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/opt/roadmap/bin/imds-guard
+
+[Install]
+WantedBy=docker.service

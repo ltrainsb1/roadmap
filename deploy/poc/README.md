@@ -166,6 +166,19 @@ The script in step 5 cannot do these. They need a signed-in user. Do all of them
 3. Make a PDF of a snapshot (share a roadmap, then print it to PDF).
 4. Turn on a calendar feed and subscribe to it in a calendar app.
 5. Assign an item to a person whose address is verified in SES (see step 3 for the sandbox). One notification email must arrive. Click its "Turn off these emails" link, press the button, and check you see "Emails are off."
+6. Check that only the API, worker and collector can reach the server's AWS credentials. On the server, run a throwaway container on the stack's network:
+
+   ```
+   sudo docker run --rm --network roadmap-poc_default busybox:1.37.0@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec wget -T 5 -O - --method=PUT --header 'X-aws-ec2-metadata-token-ttl-seconds: 60' http://169.254.169.254/latest/api/token
+   ```
+
+   It must time out. Then ask from the API, which must print a token:
+
+   ```
+   sudo docker exec roadmap-poc-api-1 node -e 'fetch("http://169.254.169.254/latest/api/token", { method: "PUT", headers: { "X-aws-ec2-metadata-token-ttl-seconds": "60" } }).then((r) => r.text()).then(console.log)'
+   ```
+
+   Then run `sudo systemctl restart docker` and wait for the stack to come back. `sudo iptables -S ROADMAP-IMDS` must show the four allowed addresses and then the drop. If the rules are missing, look at `systemctl status roadmap-imds-guard`.
 
 ## Keep it running
 

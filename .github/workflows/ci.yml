@@ -110,7 +110,7 @@ jobs:
           test "$(git -C "$RUNNER_TEMP/bats-core" rev-parse HEAD)" = 3bca150ec86275d6d9d5a4fd7d48ab8b6c6f3d87
           sudo "$RUNNER_TEMP/bats-core/install.sh" /usr/local
       - run: bats deploy/poc/host/test
-      - run: shellcheck -x deploy/poc/host/render-env deploy/poc/host/deploy deploy/poc/host/backup-mongo deploy/poc/host/restore-mongo deploy/poc/host/aws-region scripts/post-deploy-check.sh
+      - run: shellcheck -x deploy/poc/host/render-env deploy/poc/host/deploy deploy/poc/host/backup-mongo deploy/poc/host/restore-mongo deploy/poc/host/aws-region deploy/poc/host/imds-guard scripts/post-deploy-check.sh
       - name: Install actionlint
         # A pinned release, checked against its published SHA-256. actionlint runs shellcheck on the run steps too.
         run: |
@@ -381,6 +381,32 @@ jobs:
           test "$low" = "$(cat "$allowed")"
           # Caddy did get an address from the upper half of proxy_api, so the check saw the other containers too.
           grep -Eq '^caddy .*roadmap-poc_proxy_api=10\.254\.254\.(12[89]|1[3-9][0-9]|2[0-9][0-9]) ' "$found"
+      - name: "NFR IMDS guard: other containers can't reach the metadata service"
+        # GitHub's runners are Azure VMs, whose metadata service is also at 169.254.169.254, so the real guard can be
+        # proven here: first a throwaway container reaches it, then the guard goes on and only the API still can.
+        run: |
+          set -euo pipefail
+          url='http://169.254.169.254/metadata/instance?api-version=2021-02-01'
+          busybox=busybox:1.37.0@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
+          other() { docker run --rm --network roadmap-poc_default "$busybox" wget -q -T 5 -O /dev/null --header 'Metadata: true' "$url"; }
+          if ! other; then
+            echo "the runner's metadata service isn't reachable from containers, so this check proves nothing" >&2
+            exit 1
+          fi
+          sudo deploy/poc/host/imds-guard
+          if other; then
+            echo "a throwaway container still reached the metadata service after the guard" >&2
+            exit 1
+          fi
+          # shellcheck disable=SC2016 # the script is JavaScript for node inside the container
+          $COMPOSE exec -T api node -e '
+            fetch(process.argv[1], { headers: { Metadata: "true" }, signal: AbortSignal.timeout(10000) })
+              .then((r) => { if (!r.ok) throw new Error("status " + r.status); })
+              .catch((e) => { console.error("the API could not reach the metadata service: " + e.message); process.exit(1); });
+          ' "$url"
+          sudo deploy/poc/host/imds-guard
+          jumps=$(sudo iptables -S DOCKER-USER | grep -c -- '-d 169.254.169.254/32 -j ROADMAP-IMDS')
+          test "$jumps" = 1
       - name: Back up MongoDB, restore the backup into a second database, and compare
         # The host scripts against the real stack: backup-mongo dumps from the running mongo container and uploads to
         # the smoke MinIO; restore-mongo puts that backup into another database; users and projects must match.

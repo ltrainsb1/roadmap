@@ -22,3 +22,14 @@ load helpers
 @test "the backup service runs the installed script" {
   grep -q '^ExecStart=/opt/roadmap/bin/backup-mongo' "$HOST_DIR/systemd/roadmap-backup.service"
 }
+
+@test "the IMDS guard unit follows docker and runs the installed script" {
+  u="$HOST_DIR/systemd/roadmap-imds-guard.service"
+  grep -qx 'PartOf=docker.service' "$u"
+  grep -qx 'WantedBy=docker.service' "$u"
+  grep -qx 'Requires=docker.service' "$u"
+  grep -qx 'After=docker.service' "$u"
+  grep -qx 'Type=oneshot' "$u"
+  grep -qx 'RemainAfterExit=yes' "$u"
+  grep -qx 'ExecStart=/opt/roadmap/bin/imds-guard' "$u"
+}

@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# A stateful fake iptables: remembers whether the chain and the DOCKER-USER jump exist.
+echo "iptables $*" >> "$STUB_LOG"
+if [[ -n "${STUB_IPTABLES_FAIL:-}" ]]; then echo "iptables: stub failure" >&2; exit 4; fi
+args=" $* "
+case "$args" in
+  *" -N ROADMAP-IMDS "*) touch "$STUB_STATE/chain"; exit 0 ;;
+  *" -L ROADMAP-IMDS "*) [[ -f "$STUB_STATE/chain" ]]; exit ;;
+  *" -C DOCKER-USER "*) [[ -f "$STUB_STATE/jump" ]]; exit ;;
+  *" -I DOCKER-USER "*) touch "$STUB_STATE/jump"; exit 0 ;;
+esac
+exit 0

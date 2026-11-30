@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Keeps every container but the API, worker and collector away from the instance metadata service (the server's AWS
+# role credentials). Docker forwards container traffic through the DOCKER-USER chain, so a jump there sends traffic for
+# 169.254.169.254 to ROADMAP-IMDS, which lets the four fixed addresses through and drops the rest. The addresses are the
+# literal ipv4_address values in docker-compose.yml. Safe to run again. Needs root. Takes no arguments.
+set -euo pipefail
+
+allowed=(10.254.253.10 10.254.254.10 10.254.253.11 10.254.253.12)
+
+chain=ROADMAP-IMDS
+imds=169.254.169.254/32
+
+if ! iptables -n -L "$chain" > /dev/null 2>&1; then
+  iptables -N "$chain"
+fi
+iptables -F "$chain"
+for addr in "${allowed[@]}"; do
+  iptables -A "$chain" -s "$addr" -j RETURN
+done
+iptables -A "$chain" -j DROP
+
+if ! iptables -C DOCKER-USER -d "$imds" -j "$chain" 2> /dev/null; then
+  iptables -I DOCKER-USER 1 -d "$imds" -j "$chain"
+fi

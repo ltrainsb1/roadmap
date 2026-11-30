@@ -9,9 +9,10 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       include: ['src/**'],
-      // server.ts only wires process env and a listening socket; chromium.ts is the browser adapter, proven by the
-      // gated tests (TEST_PDF=chromium), which the coverage run does not include.
-      exclude: ['src/server.ts', 'src/chromium.ts'],
+      // server.ts only wires process env and a listening socket, and tracing.ts only starts @roadmap/telemetry (tested
+      // there); chromium.ts is the browser adapter, proven by the gated tests (TEST_PDF=chromium), which the coverage
+      // run does not include.
+      exclude: ['src/server.ts', 'src/tracing.ts', 'src/chromium.ts'],
       thresholds: { lines: 80, functions: 80, branches: 80 },
     },
   },

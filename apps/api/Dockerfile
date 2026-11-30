@@ -6,13 +6,15 @@ COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
 COPY apps/api/package.json apps/api/
 COPY apps/web/package.json apps/web/
 COPY packages/shared/package.json packages/shared/
+COPY packages/telemetry/package.json packages/telemetry/
 RUN pnpm install --frozen-lockfile --filter @roadmap/api...
 COPY tsconfig.base.json ./
 COPY packages/shared packages/shared
+COPY packages/telemetry packages/telemetry
 COPY apps/api apps/api
 RUN pnpm --filter @roadmap/api build
-# Production dependencies only. The bundles leave every package external except @roadmap/shared,
-# which is TypeScript source that esbuild compiles into them.
+# Production dependencies only. The bundles leave every package external except @roadmap/shared and
+# @roadmap/telemetry, which are TypeScript source that esbuild compiles into them.
 RUN pnpm --filter @roadmap/api deploy --prod /out
 
 FROM node:24-alpine
@@ -25,4 +27,5 @@ COPY --from=build /out/package.json ./package.json
 COPY --from=build /repo/apps/api/dist ./dist
 USER node
 EXPOSE 3000
-CMD ["node", "dist/server.js"]
+# dist/tracing.js starts OpenTelemetry before the app loads; without OTEL_EXPORTER_OTLP_ENDPOINT it does nothing.
+CMD ["node", "--import", "./dist/tracing.js", "dist/server.js"]

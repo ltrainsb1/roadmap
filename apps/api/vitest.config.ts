@@ -18,7 +18,8 @@ export default defineConfig({
       provider: 'v8',
       include: ['src/**'],
       // server.ts and worker.ts only wire process env, a socket or a loop, and signals; they are exercised by running them.
-      exclude: ['src/server.ts', 'src/worker.ts'],
+      // tracing.ts only starts @roadmap/telemetry, which is tested there.
+      exclude: ['src/server.ts', 'src/worker.ts', 'src/tracing.ts'],
       thresholds: { lines: 80, functions: 80, branches: 80 },
     },
   },

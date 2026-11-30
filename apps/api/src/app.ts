@@ -12,6 +12,7 @@ import {
 } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { LIMITS, NOTE_LIMITS } from '@roadmap/shared';
+import { nameSpansByRoute } from '@roadmap/telemetry';
 import type { Config } from './config.ts';
 import type { Db } from './db/client.ts';
 import { registerErrorHandling } from './errors.ts';
@@ -108,6 +109,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
   registerErrorHandling(app);
+  // Request spans (when tracing is on) are named by route pattern, not by the ids in the path.
+  await app.register(nameSpansByRoute);
 
   await app.register(helmet, {
     global: true,

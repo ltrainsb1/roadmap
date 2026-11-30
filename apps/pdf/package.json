@@ -7,14 +7,27 @@
     "dev": "node --watch --experimental-strip-types src/server.ts",
     "start": "node --experimental-strip-types src/server.ts",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "vitest run --passWithNoTests"
+    "test": "vitest run --passWithNoTests",
+    "build:tracing": "esbuild src/tracing.ts --bundle --alias:@roadmap/telemetry=../../packages/telemetry/src/index.ts --platform=node --format=esm --target=node24 --packages=external --outfile=dist/tracing.js"
   },
   "dependencies": {
+    "@opentelemetry/api": "1.10.0",
+    "@opentelemetry/exporter-trace-otlp-proto": "0.301.2",
+    "@opentelemetry/instrumentation": "0.301.2",
+    "@opentelemetry/instrumentation-aws-sdk": "0.80.0",
+    "@opentelemetry/instrumentation-http": "0.301.2",
+    "@opentelemetry/instrumentation-mongodb": "0.78.0",
+    "@opentelemetry/instrumentation-undici": "0.35.1",
+    "@opentelemetry/sdk-node": "0.301.2",
+    "@opentelemetry/sdk-trace": "3.1.1",
     "fastify": "^5.12.8",
+    "fastify-plugin": "^6.0.1",
     "playwright-core": "1.65.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@roadmap/telemetry": "workspace:*",
+    "esbuild": "^0.28.2",
     "pdfjs-dist": "^6.5.438"
   }
 }

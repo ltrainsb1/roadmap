@@ -1,5 +1,7 @@
 import { writeFile } from 'node:fs/promises';
 import { SQSClient } from '@aws-sdk/client-sqs';
+import { trace } from '@opentelemetry/api';
+import { shutdownTracing } from '@roadmap/telemetry';
 import { loadWorkerConfig } from './config.ts';
 import { connectDb } from './db/client.ts';
 import { ensureIndexes } from './db/indexes.ts';
@@ -41,8 +43,16 @@ process.on('SIGTERM', () => stop('SIGTERM'));
 process.on('SIGINT', () => stop('SIGINT'));
 
 log.info({ intervalMs: config.workerIntervalMs }, 'worker started');
+// Each pass is one trace (when tracing is on): its MongoDB and SES calls are children of the pass's span.
+const tracer = trace.getTracer('roadmap-worker');
 while (!stopping) {
-  await passAndBeat(deps, () => writeFile(config.workerHeartbeatFile, new Date().toISOString()));
+  await tracer.startActiveSpan('worker.pass', async (span) => {
+    try {
+      await passAndBeat(deps, () => writeFile(config.workerHeartbeatFile, new Date().toISOString()));
+    } finally {
+      span.end();
+    }
+  });
   if (stopping) break;
   await new Promise<void>((resolve) => {
     const timer = setTimeout(resolve, config.workerIntervalMs);
@@ -54,6 +64,7 @@ while (!stopping) {
   wake = null;
 }
 await client.close();
+await shutdownTracing();
 log.info({}, 'worker stopped');
 // The mail client may hold keep-alive sockets open; nothing is left to do.
 process.exit(0);

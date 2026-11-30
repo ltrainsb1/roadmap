@@ -5,9 +5,15 @@ RUN npm install --global pnpm@9.0.0
 WORKDIR /repo
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
 COPY apps/pdf/package.json apps/pdf/
+COPY packages/telemetry/package.json packages/telemetry/
 RUN pnpm install --frozen-lockfile --filter @roadmap/pdf...
+COPY tsconfig.base.json ./
+COPY packages/telemetry packages/telemetry
 COPY apps/pdf apps/pdf
-# Production dependencies only. The service runs its TypeScript source with --experimental-strip-types: no bundle.
+# The service runs its TypeScript source with --experimental-strip-types, which Node does not do inside node_modules.
+# So the one thing bundled is dist/tracing.js, with @roadmap/telemetry compiled in and every other package external.
+RUN pnpm --filter @roadmap/pdf build:tracing
+# Production dependencies only.
 RUN pnpm --filter @roadmap/pdf deploy --prod /out
 
 FROM node:24-bookworm-slim
@@ -18,6 +24,7 @@ WORKDIR /app
 COPY --from=build /out/node_modules ./node_modules
 COPY --from=build /out/package.json ./package.json
 COPY --from=build /repo/apps/pdf/src ./src
+COPY --from=build /repo/apps/pdf/dist ./dist
 # Only Chromium's headless shell (what chromium.launch() runs in headless mode) and the system packages it needs,
 # both from the playwright-core version in the lockfile, so the browser matches the library.
 RUN node node_modules/playwright-core/cli.js install --with-deps --only-shell chromium \
@@ -32,4 +39,5 @@ RUN groupadd --system --gid 10001 pdf \
   && useradd --system --uid 10001 --gid pdf --create-home --home-dir /home/pdf pdf
 USER pdf
 EXPOSE 3200
-CMD ["node", "--experimental-strip-types", "src/server.ts"]
+# dist/tracing.js starts OpenTelemetry before the app loads; without OTEL_EXPORTER_OTLP_ENDPOINT it does nothing.
+CMD ["node", "--import", "./dist/tracing.js", "--experimental-strip-types", "src/server.ts"]

@@ -6,14 +6,20 @@ const config = loadPdfConfig(process.env);
 let onWedged: () => void = () => undefined;
 const chromium = await createChromiumRender({ renderOrigin: config.renderOrigin, onWedged: () => onWedged() });
 
+// Flushes and stops tracing, if dist/tracing.js started it. This file runs as TypeScript source, which cannot import
+// @roadmap/telemetry from node_modules, so it calls the shutdown that package keeps under this global symbol.
+const shutdownTracing = (): Promise<void> =>
+  (globalThis as Record<symbol, (() => Promise<void>) | undefined>)[Symbol.for('roadmap.tracing.shutdown')]?.() ??
+  Promise.resolve();
+
 let closing = false;
-// Exits with `code` once the browser is closed, or after 5 s if closing it hangs.
+// Exits with `code` once the browser is closed and tracing has stopped, or after 5 s if either hangs.
 const closeBrowserAndExit = (code: number) => {
   closing = true;
   setTimeout(() => process.exit(code), 5_000).unref();
   chromium.close().then(
-    () => process.exit(code),
-    () => process.exit(1),
+    () => shutdownTracing().then(() => process.exit(code), () => process.exit(code)),
+    () => shutdownTracing().then(() => process.exit(1), () => process.exit(1)),
   );
 };
 

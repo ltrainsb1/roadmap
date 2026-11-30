@@ -158,7 +158,8 @@ services:
   # is back.
   worker:
     image: roadmap-api:poc
-    command: ["node", "dist/worker.js"]
+    # dist/tracing.js starts OpenTelemetry before the worker loads, as the image's CMD does for the API.
+    command: ["node", "--import", "./dist/tracing.js", "dist/worker.js"]
     restart: unless-stopped
     env_file: ${WORKER_ENV_FILE:-worker.env}
     depends_on:

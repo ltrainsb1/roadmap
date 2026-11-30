@@ -1,11 +1,11 @@
-import { context, trace } from '@opentelemetry/api';
+import { context, SpanStatusCode, trace } from '@opentelemetry/api';
 import { AsyncLocalStorageContextManager } from '@opentelemetry/context-async-hooks';
 import { ExportResultCode } from '@opentelemetry/core';
 import { InMemorySpanExporter, SimpleSpanProcessor, TracerProvider, type ReadableSpan } from '@opentelemetry/sdk-trace';
 import Fastify from 'fastify';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { redactUrl } from '../../../apps/api/src/logging.ts';
-import { isHealthCheck, nameSpansByRoute, RedactingExporter, shutdownTracing, startTracing } from '../src/index.ts';
+import { httpInstrumentationConfig, isHealthCheck, nameSpansByRoute, RedactingExporter, shutdownTracing, startTracing } from '../src/index.ts';
 
 const provider = new TracerProvider();
 const tracer = provider.getTracer('test');
@@ -90,6 +90,49 @@ describe('RedactingExporter', () => {
     expect(isHealthCheck({ url: '/health?x=1' })).toBe(true);
     expect(isHealthCheck({ url: '/api/healthy' })).toBe(false);
     expect(isHealthCheck({})).toBe(false);
+    expect(httpInstrumentationConfig.ignoreIncomingRequestHook).toBe(isHealthCheck);
+  });
+
+  it('NFR observability: outgoing node:http requests are not traced', () => {
+    expect(httpInstrumentationConfig.ignoreOutgoingRequestHook({ host: 'pdf', path: '/render' })).toBe(true);
+  });
+
+  it('NFR observability: no email address leaves through an SES client span', async () => {
+    // SESv2 DeleteSuppressedDestination puts the address in the path on the AWS host. The node:http client span it
+    // would make is not made at all, since the API's redaction knows only its own /api/ paths.
+    const sesRequest = {
+      method: 'DELETE',
+      host: 'email.us-east-1.amazonaws.com',
+      path: '/v2/email/suppression/addresses/pat%40example.com',
+    };
+    expect(httpInstrumentationConfig.ignoreOutgoingRequestHook(sesRequest)).toBe(true);
+    // What remains is the AWS SDK instrumentation's span: no URL, and its error text is stripped.
+    const span = tracer.startSpan('SESv2.DeleteSuppressedDestination', {
+      attributes: { 'rpc.system': 'aws-api', 'rpc.service': 'SESv2', 'rpc.method': 'DeleteSuppressedDestination' },
+    });
+    span.recordException({ name: 'NotFoundException', message: 'pat@example.com is not on the suppression list' });
+    span.setStatus({ code: SpanStatusCode.ERROR, message: 'pat@example.com is not on the suppression list' });
+    span.end();
+    const [out] = await exportThrough([span as unknown as ReadableSpan]);
+    expect(JSON.stringify({ a: out?.attributes, s: out?.status, e: out?.events, n: out?.name })).not.toContain('example.com');
+  });
+
+  it('NFR observability: error text is stripped and the exception type kept', async () => {
+    const span = tracer.startSpan('SESv2.DeleteSuppressedDestination');
+    span.recordException({ name: 'NotFoundException', message: 'pat@example.com is not on the suppression list' });
+    span.addEvent('retry', { attempt: 2 });
+    span.setStatus({ code: SpanStatusCode.ERROR, message: 'pat@example.com is not on the suppression list' });
+    span.end();
+    const original = span as unknown as ReadableSpan;
+    const [out] = await exportThrough([original]);
+    expect(out?.status).toEqual({ code: SpanStatusCode.ERROR, message: '' });
+    const exception = out?.events.find((e) => e.name === 'exception');
+    expect(exception?.attributes).toEqual({ 'exception.type': 'NotFoundException' });
+    expect(out?.events.find((e) => e.name === 'retry')?.attributes).toEqual({ attempt: 2 });
+    expect(JSON.stringify(out?.events)).not.toContain('example.com');
+    // The SDK's span is unchanged.
+    expect(original.status.message).toContain('pat@example.com');
+    expect(original.events[0]?.attributes?.['exception.message']).toContain('pat@example.com');
   });
 
   it('NFR observability: shutdown and forceFlush reach the inner exporter', async () => {

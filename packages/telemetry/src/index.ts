@@ -2,7 +2,7 @@ import { trace, type Attributes } from '@opentelemetry/api';
 import type { ExportResult } from '@opentelemetry/core';
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-proto';
 import { AwsInstrumentation } from '@opentelemetry/instrumentation-aws-sdk';
-import { HttpInstrumentation } from '@opentelemetry/instrumentation-http';
+import { HttpInstrumentation, type HttpInstrumentationConfig } from '@opentelemetry/instrumentation-http';
 import { MongoDBInstrumentation } from '@opentelemetry/instrumentation-mongodb';
 import { UndiciInstrumentation } from '@opentelemetry/instrumentation-undici';
 import { NodeSDK } from '@opentelemetry/sdk-node';
@@ -27,6 +27,22 @@ const HEALTH_PATHS = new Set(['/api/health', '/health']);
 export const isHealthCheck = (req: { url?: string }): boolean =>
   HEALTH_PATHS.has((req.url ?? '').split('?')[0] ?? '');
 
+/**
+ * The HTTP instrumentation's settings. Health checks are not traced. Nor is any outgoing node:http request: the AWS
+ * SDK's go to paths that can hold an email address (SES suppression is /v2/email/suppression/addresses/<address>),
+ * and Playwright's routed requests in the PDF service carry full snapshot link ids. AWS SDK calls stay visible through
+ * the AWS SDK instrumentation, and fetch (the API's call to the PDF service) through undici.
+ */
+export const httpInstrumentationConfig: Required<
+  Pick<HttpInstrumentationConfig, 'ignoreIncomingRequestHook' | 'ignoreOutgoingRequestHook'>
+> = {
+  ignoreIncomingRequestHook: isHealthCheck,
+  ignoreOutgoingRequestHook: () => true,
+};
+
+/** Free text an exception event carries, which can quote user data (an AWS error naming the address, say). */
+const EXCEPTION_TEXT = ['exception.message', 'exception.stacktrace'];
+
 /** URL attributes the HTTP and undici instrumentations set, old and stable semantic conventions alike. */
 const URL_ATTRIBUTES = ['url.full', 'url.path', 'http.target', 'http.url'] as const;
 
@@ -35,7 +51,7 @@ const ORIGIN = /^([a-z][a-z0-9+.-]*:\/\/[^/?#]*)(.*)$/is;
 
 /**
  * Hands the inner exporter copies of the spans with every URL attribute passed through `redactUrl`, so traces leave
- * out the same tokens and link ids the logs do. The SDK's own span objects are not changed.
+ * out the same tokens and link ids the logs do, and with no error text. The SDK's own span objects are not changed.
  */
 export class RedactingExporter implements SpanExporter {
   // Plain fields, not parameter properties: `node --experimental-strip-types` (the API's dev and start scripts) runs
@@ -88,10 +104,15 @@ export class RedactingExporter implements SpanExporter {
       ...(s.parentSpanContext && { parentSpanContext: s.parentSpanContext }),
       startTime: s.startTime,
       endTime: s.endTime,
-      status: s.status,
+      // Error text can quote user data: the status keeps its code, and exception events keep only their type.
+      status: s.status.message === undefined ? s.status : { ...s.status, message: '' },
       attributes,
       links: s.links,
-      events: s.events,
+      events: s.events.map((e) =>
+        e.name === 'exception' && e.attributes
+          ? { ...e, attributes: Object.fromEntries(Object.entries(e.attributes).filter(([k]) => !EXCEPTION_TEXT.includes(k))) }
+          : e,
+      ),
       duration: s.duration,
       ended: s.ended,
       resource: s.resource,
@@ -116,9 +137,7 @@ export function startTracing(o: {
   const sdk = new NodeSDK({
     serviceName: o.serviceName,
     instrumentations: [
-      new HttpInstrumentation({
-        ignoreIncomingRequestHook: isHealthCheck,
-      }),
+      new HttpInstrumentation(httpInstrumentationConfig),
       new UndiciInstrumentation(),
       // No query values in MongoDB spans (the instrumentation's default, set here so it stays that way).
       new MongoDBInstrumentation({ enhancedDatabaseReporting: false }),

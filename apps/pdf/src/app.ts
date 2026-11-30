@@ -1,6 +1,7 @@
 import Fastify, { type FastifyError, type FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { BusyError, createLimiter } from './limiter.ts';
+import { redactLinks } from './redact.ts';
 
 /** Prints `url` (already checked to be a snapshot print page on the render origin) and resolves with the PDF. */
 export interface Render {
@@ -31,8 +32,6 @@ export function isBareOrigin(value: string): boolean {
   }
 }
 
-/** A snapshot link id is half of what opens it: logs keep its first 6 characters, as the API's logs do. */
-const redactLinks = (text: string) => text.replace(/(\/s\/[A-Za-z0-9_-]{0,6})[A-Za-z0-9_-]*/g, '$1…');
 
 /** Room past the render deadline for Chromium to close a context before a render counts as stuck. */
 export const DEFAULT_STUCK_GRACE_MS = 30_000;

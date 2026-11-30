@@ -448,6 +448,29 @@ jobs:
           dbs=$($COMPOSE exec -T mongo bash -c 'mongosh --quiet -u root -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --eval "db.adminCommand({listDatabases: 1}).databases.forEach(d => print(d.name))"')
           echo "databases after verify-backup: $dbs"
           if echo "$dbs" | grep -qx restore_check; then echo "restore_check was not dropped" >&2; exit 1; fi
+      - name: OWASP ZAP baseline scan; Medium or higher blocks
+        # Last, so its requests don't use up the smoke script's sign-in budget. The passive baseline scan spiders the
+        # site on Caddy's https://localhost (--network host reaches it, and ZAP accepts the local CA's certificate)
+        # and reports what the responses show. -I stops ZAP's own exit code from deciding: the gate does, against the
+        # reviewed allow-list. Release 2.17.0 of 2025-12-15; the tag is the readable half of the pin.
+        run: |
+          set -euo pipefail
+          mkdir zap
+          # The image runs as the user zap (uid 1000), who must be able to write the report here.
+          chmod 777 zap
+          docker run --rm --network host -v "$PWD/zap:/zap/wrk:rw" \
+            ghcr.io/zaproxy/zaproxy:2.17.0@sha256:9624669db72f54d86c4b46a7064518bd9bf79d8c61a4c31befa9923489f328af \
+            zap-baseline.py -t https://localhost -J zap.json -I
+          node scripts/zap-gate.mjs zap/zap.json deploy/poc/zap-allow.json
+      - name: Upload the ZAP report
+        # The repository is public: the report holds only what the scan found on a throwaway CI stack.
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: zap-report
+          path: zap/
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Show the stack logs on failure
         if: failure()
         run: $COMPOSE logs --no-color --tail 100

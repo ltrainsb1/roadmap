@@ -8,7 +8,7 @@
   },
   "scripts": {
     "lint": "eslint .",
-    "test:lint-rules": "node --test tools/eslint-rules/",
+    "test:lint-rules": "node --test tools/eslint-rules/ scripts/zap-gate.test.mjs",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test --",
     "test:e2e": "pnpm --filter @roadmap/web test:e2e"

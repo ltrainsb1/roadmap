@@ -110,14 +110,14 @@ jobs:
           test "$(git -C "$RUNNER_TEMP/bats-core" rev-parse HEAD)" = 3bca150ec86275d6d9d5a4fd7d48ab8b6c6f3d87
           sudo "$RUNNER_TEMP/bats-core/install.sh" /usr/local
       - run: bats deploy/poc/host/test
-      - run: shellcheck -x deploy/poc/host/render-env deploy/poc/host/deploy deploy/poc/host/backup-mongo deploy/poc/host/restore-mongo deploy/poc/host/aws-region deploy/poc/host/imds-guard scripts/post-deploy-check.sh
+      - run: shellcheck -x deploy/poc/host/render-env deploy/poc/host/deploy deploy/poc/host/backup-mongo deploy/poc/host/restore-mongo deploy/poc/host/aws-region deploy/poc/host/imds-guard deploy/poc/host/verify-backup scripts/post-deploy-check.sh
       - name: Install actionlint
         # A pinned release, checked against its published SHA-256. actionlint runs shellcheck on the run steps too.
         run: |
           curl -fsSL -o "$RUNNER_TEMP/actionlint.tar.gz" https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
           echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $RUNNER_TEMP/actionlint.tar.gz" | sha256sum -c -
           tar -xzf "$RUNNER_TEMP/actionlint.tar.gz" -C "$RUNNER_TEMP" actionlint
-      - run: '"$RUNNER_TEMP/actionlint" -color .github/workflows/ci.yml .github/workflows/deploy-poc.yml'
+      - run: '"$RUNNER_TEMP/actionlint" -color .github/workflows/ci.yml .github/workflows/deploy-poc.yml .github/workflows/restore-drill.yml'
       - name: The AWS Compose override still resolves
         # Placeholder values only: this checks the two files merge and every variable is accounted for.
         env:
@@ -266,6 +266,41 @@ jobs:
           exit-code: 1
           ignore-unfixed: true
       # MinIO is not scanned: it runs only in this job, never in a deployment.
+      - name: "NFR observability: the collector starts with debug.yaml and with xray.yaml"
+        # The ADOT image has no validate command (its root command takes only --config, --feature-gates and --set),
+        # so each config is started for real: an unknown key or feature gate stops the collector at start-up, and
+        # healthy means every component started. xray.yaml runs with the AWS override's own arguments; its exporter
+        # calls X-Ray only when spans arrive, and none are sent here, so no AWS credentials are needed.
+        env:
+          IMAGE: ${{ steps.collector.outputs.image }}
+        run: |
+          set -euo pipefail
+          # The AWS override's command, with placeholders for the two variables that file requires.
+          mapfile -t xray_args < <(REGISTRY=placeholder RELEASE=placeholder \
+            docker compose -f deploy/poc/docker-compose.yml -f deploy/poc/docker-compose.aws.yml config --format json |
+            jq -r '.services["otel-collector"].command[]')
+          echo "xray.yaml runs with: ${xray_args[*]}"
+          check() {
+            local config=$1 name="roadmap-otel-check-${1%.yaml}"
+            shift
+            docker run -d --name "$name" --read-only --cap-drop ALL --security-opt no-new-privileges:true \
+              -e AWS_REGION=us-east-1 -v "$PWD/deploy/poc/otel/$config:/etc/otelcol/config.yaml:ro" "$IMAGE" "$@" > /dev/null
+            for _ in $(seq 1 30); do
+              if docker exec "$name" /healthcheck > /dev/null 2>&1; then
+                echo "$config: the collector started and is healthy"
+                docker rm -f "$name" > /dev/null
+                return 0
+              fi
+              if [ "$(docker inspect -f '{{.State.Running}}' "$name")" != true ]; then break; fi
+              sleep 1
+            done
+            echo "$config: the collector did not become healthy" >&2
+            docker logs "$name" 2>&1 | tail -20 >&2
+            docker rm -f "$name" > /dev/null
+            return 1
+          }
+          check debug.yaml --config=/etc/otelcol/config.yaml
+          check xray.yaml "${xray_args[@]}"
       - name: Start the stack
         # ClamAV loads its signatures before it is healthy, and the API waits for it.
         run: $COMPOSE up -d --wait --wait-timeout 420
@@ -321,7 +356,7 @@ jobs:
           set -euo pipefail
           test -s "$SMOKE_SECRETS_FILE"
           # An empty line would match every line of the log.
-          ! grep -qx '' "$SMOKE_SECRETS_FILE"
+          if grep -qx '' "$SMOKE_SECRETS_FILE"; then echo "the secrets file has an empty line" >&2; exit 1; fi
           log="$RUNNER_TEMP/collector.log"
           # The smoke script's last request is GET /api/me/notification-prefs: wait until the collector has its span
           # (and the worker's), so the secrets check below reads the spans of the whole run. The apps send spans every
@@ -336,8 +371,10 @@ jobs:
           $COMPOSE logs --no-color otel-collector > "$log"
           grep -F 'roadmap-api' "$log" > /dev/null
           grep -F 'roadmap-worker' "$log" > /dev/null
-          grep -F 'GET /api/me' "$log" > /dev/null
-          grep -F 'GET /api/me/notification-prefs' "$log" > /dev/null
+          # Whole span names, as the debug exporter prints them at detailed verbosity ("    Name           : GET /api/me",
+          # after Compose's "otel-collector-1  | " prefix), so GET /api/me/notification-prefs can't stand in for GET /api/me.
+          grep -E ' Name +: GET /api/me$' "$log" > /dev/null
+          grep -E ' Name +: GET /api/me/notification-prefs$' "$log" > /dev/null
           echo "spans in the log: $(grep -cF 'Name  ' "$log" || true)"
           # Never print a match: the repository is public, so a leaked value would be copied into the CI log. Only the
           # line numbers of the secrets file are printed, which say which kind of value leaked.
@@ -473,7 +510,10 @@ jobs:
           retention-days: 7
       - name: Show the stack logs on failure
         if: failure()
-        run: $COMPOSE logs --no-color --tail 100
+        # Not the collector: its log is every span in detail (debug.yaml), and the repository is public.
+        run: |
+          mapfile -t services < <($COMPOSE config --services | grep -vx otel-collector)
+          $COMPOSE logs --no-color --tail 100 "${services[@]}"
       - name: Tear the stack down
         if: always()
         run: $COMPOSE down -v

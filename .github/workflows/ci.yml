@@ -323,20 +323,35 @@ jobs:
           # An empty line would match every line of the log.
           ! grep -qx '' "$SMOKE_SECRETS_FILE"
           log="$RUNNER_TEMP/collector.log"
-          for _ in $(seq 1 15); do
+          # The smoke script's last request is GET /api/me/notification-prefs: wait until the collector has its span
+          # (and the worker's), so the secrets check below reads the spans of the whole run. The apps send spans every
+          # 500 ms here (OTEL_BSP_SCHEDULE_DELAY in the smoke Compose file).
+          for _ in $(seq 1 30); do
             $COMPOSE logs --no-color otel-collector > "$log"
-            if grep -qF 'roadmap-worker' "$log"; then break; fi
+            if grep -qF 'GET /api/me/notification-prefs' "$log" && grep -qF 'roadmap-worker' "$log"; then break; fi
             sleep 2
           done
+          # A few batches later, in case other spans of the run were still in flight.
+          sleep 3
+          $COMPOSE logs --no-color otel-collector > "$log"
           grep -F 'roadmap-api' "$log" > /dev/null
           grep -F 'roadmap-worker' "$log" > /dev/null
           grep -F 'GET /api/me' "$log" > /dev/null
+          grep -F 'GET /api/me/notification-prefs' "$log" > /dev/null
           echo "spans in the log: $(grep -cF 'Name  ' "$log" || true)"
-          if grep -F -f "$SMOKE_SECRETS_FILE" "$log"; then
-            echo "the collector's log holds a value that must not be in traces"
-            exit 1
-          fi
-          echo "traces from the API, the worker and a GET /api/me span arrived; none of the $(wc -l < "$SMOKE_SECRETS_FILE") secrets is in them"
+          # Never print a match: the repository is public, so a leaked value would be copied into the CI log. Only the
+          # line numbers of the secrets file are printed, which say which kind of value leaked.
+          leaked=0
+          n=0
+          while IFS= read -r secret; do
+            n=$((n + 1))
+            if grep -qF -e "$secret" "$log"; then
+              echo "the collector's log holds the value on line $n of the secrets file"
+              leaked=1
+            fi
+          done < "$SMOKE_SECRETS_FILE"
+          test "$leaked" = 0
+          echo "traces from the API, the worker and a GET /api/me span arrived; none of the $n secrets is in them"
       - name: "NFR observability: only the API, worker and collector hold the fixed addresses"
         # host/imds-guard lets four addresses reach the metadata service. Every other container is handed an address
         # from the upper half (.128 and above) of default's and proxy_api's ranges, so none can take one of them.

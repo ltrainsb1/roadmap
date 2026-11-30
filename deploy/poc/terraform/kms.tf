@@ -14,10 +14,11 @@ resource "aws_kms_key" "main" {
         Resource  = "*"
       },
       {
-        # Task 8's encrypted SNS topic and SQS queue. SES publishes to the topic, and SNS delivers to the queue.
+        # The encrypted SNS topics and SQS queue. SES publishes to the SES topic, SNS delivers to the queue, and
+        # CloudWatch alarms publish to the alerts topic (alarms.tf).
         Sid       = "SesAndSnsUseTheKeyForThisAccount"
         Effect    = "Allow"
-        Principal = { Service = ["ses.amazonaws.com", "sns.amazonaws.com"] }
+        Principal = { Service = ["ses.amazonaws.com", "sns.amazonaws.com", "cloudwatch.amazonaws.com"] }
         Action    = ["kms:GenerateDataKey*", "kms:Decrypt"]
         Resource  = "*"
         Condition = {

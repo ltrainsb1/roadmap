@@ -48,3 +48,13 @@ variable "secret_versions" {
     error_message = "secret_versions must have exactly mongo-root-password, mongo-app-password and unsubscribe-key, each 1 or more."
   }
 }
+
+variable "alert_email" {
+  description = "Where alarm emails go. AWS sends a confirmation email to this address that must be clicked once."
+  type        = string
+
+  validation {
+    condition     = length(split("@", var.alert_email)) == 2 && !strcontains(var.alert_email, " ")
+    error_message = "alert_email must contain exactly one @ and no spaces."
+  }
+}

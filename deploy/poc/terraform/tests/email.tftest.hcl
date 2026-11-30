@@ -8,6 +8,10 @@ mock_provider "aws" {
   }
 }
 
+mock_provider "aws" {
+  alias = "us_east_1"
+}
+
 override_data {
   target = data.aws_caller_identity.current
   values = {
@@ -102,6 +106,7 @@ override_resource {
 variables {
   domain         = "roadmap.example.com"
   hosted_zone_id = "Z0123456789ABCDEFGHIJ"
+  alert_email    = "alerts@example.com"
 }
 
 run "FR_5_SES_sends_through_the_configuration_set_with_bounce_and_complaint_events_to_SNS" {

@@ -8,6 +8,10 @@ mock_provider "aws" {
   }
 }
 
+mock_provider "aws" {
+  alias = "us_east_1"
+}
+
 override_data {
   target = data.aws_caller_identity.current
   values = {
@@ -39,6 +43,38 @@ override_resource {
 }
 
 override_resource {
+  target          = aws_sns_topic.alerts
+  override_during = plan
+  values = {
+    arn = "arn:aws:sns:us-east-1:111122223333:roadmap-poc-alerts"
+  }
+}
+
+override_resource {
+  target          = aws_sns_topic.alerts_health
+  override_during = plan
+  values = {
+    arn = "arn:aws:sns:us-east-1:111122223333:roadmap-poc-alerts-health"
+  }
+}
+
+override_resource {
+  target          = aws_kms_key.alerts_health
+  override_during = plan
+  values = {
+    arn = "arn:aws:kms:us-east-1:111122223333:key/66666666-7777-8888-9999-000000000000"
+  }
+}
+
+override_resource {
+  target          = aws_route53_health_check.site
+  override_during = plan
+  values = {
+    id = "11111111-aaaa-bbbb-cccc-222222222222"
+  }
+}
+
+override_resource {
   target          = aws_ebs_volume.data
   override_during = plan
   values = {
@@ -49,6 +85,7 @@ override_resource {
 variables {
   domain         = "roadmap.example.com"
   hosted_zone_id = "Z0123456789ABCDEFGHIJ"
+  alert_email    = "alerts@example.com"
 }
 
 run "NFR_observability_seven_log_groups_30_days_the_project_key" {
@@ -145,4 +182,216 @@ run "NFR_observability_user_data_installs_the_CloudWatch_agent" {
     condition     = strcontains(aws_instance.server.user_data, "dnf install -y docker amazon-cloudwatch-agent")
     error_message = "User data must install the CloudWatch agent with Docker."
   }
+}
+
+run "NFR_observability_errors_and_latency_alarms_match_the_PRD" {
+  command = plan
+
+  assert {
+    condition = (
+      aws_cloudwatch_metric_alarm.api_5xx.metric_name == "ApiServerErrors"
+      && aws_cloudwatch_metric_alarm.api_5xx.namespace == "Roadmap/POC"
+      && aws_cloudwatch_metric_alarm.api_5xx.statistic == "Sum"
+      && aws_cloudwatch_metric_alarm.api_5xx.period == 300
+      && aws_cloudwatch_metric_alarm.api_5xx.evaluation_periods == 1
+      && aws_cloudwatch_metric_alarm.api_5xx.comparison_operator == "GreaterThanOrEqualToThreshold"
+      && aws_cloudwatch_metric_alarm.api_5xx.threshold == 5
+      && aws_cloudwatch_metric_alarm.api_5xx.treat_missing_data == "notBreaching"
+    )
+    error_message = "The 5xx alarm must be Sum over 300 s, 1 period, >= 5, missing data not breaching."
+  }
+
+  assert {
+    condition = (
+      aws_cloudwatch_metric_alarm.api_p95.metric_name == "ApiResponseTime"
+      && aws_cloudwatch_metric_alarm.api_p95.extended_statistic == "p95"
+      && aws_cloudwatch_metric_alarm.api_p95.period == 300
+      && aws_cloudwatch_metric_alarm.api_p95.evaluation_periods == 3
+      && aws_cloudwatch_metric_alarm.api_p95.datapoints_to_alarm == 3
+      && aws_cloudwatch_metric_alarm.api_p95.comparison_operator == "GreaterThanThreshold"
+      && aws_cloudwatch_metric_alarm.api_p95.threshold == 500
+      && aws_cloudwatch_metric_alarm.api_p95.treat_missing_data == "notBreaching"
+    )
+    error_message = "The latency alarm must be p95 over 300 s, 3 of 3, > 500 ms, missing data not breaching."
+  }
+
+  assert {
+    condition = (
+      aws_cloudwatch_log_metric_filter.api_server_errors.log_group_name == "/roadmap-poc/api"
+      && aws_cloudwatch_log_metric_filter.api_server_errors.pattern == "{ $.res.statusCode >= 500 }"
+      && one(aws_cloudwatch_log_metric_filter.api_server_errors.metric_transformation).name == "ApiServerErrors"
+      && one(aws_cloudwatch_log_metric_filter.api_server_errors.metric_transformation).namespace == "Roadmap/POC"
+      && one(aws_cloudwatch_log_metric_filter.api_server_errors.metric_transformation).value == "1"
+      && one(aws_cloudwatch_log_metric_filter.api_server_errors.metric_transformation).unit == "Count"
+      && aws_cloudwatch_log_metric_filter.api_response_time.log_group_name == "/roadmap-poc/api"
+      && aws_cloudwatch_log_metric_filter.api_response_time.pattern == "{ $.msg = \"request completed\" }"
+      && one(aws_cloudwatch_log_metric_filter.api_response_time.metric_transformation).name == "ApiResponseTime"
+      && one(aws_cloudwatch_log_metric_filter.api_response_time.metric_transformation).namespace == "Roadmap/POC"
+      && one(aws_cloudwatch_log_metric_filter.api_response_time.metric_transformation).value == "$.responseTime"
+      && one(aws_cloudwatch_log_metric_filter.api_response_time.metric_transformation).unit == "Milliseconds"
+    )
+    error_message = "Both metric filters must read /roadmap-poc/api with the PRD's patterns, values and units."
+  }
+}
+
+run "NFR_availability_the_site_down_alarm_watches_the_health_check_from_us_east_1" {
+  command = plan
+
+  assert {
+    condition = (
+      aws_route53_health_check.site.type == "HTTPS"
+      && aws_route53_health_check.site.fqdn == "roadmap.example.com"
+      && aws_route53_health_check.site.port == 443
+      && aws_route53_health_check.site.resource_path == "/api/health"
+      && aws_route53_health_check.site.request_interval == 30
+      && aws_route53_health_check.site.failure_threshold == 3
+      && aws_route53_health_check.site.enable_sni == true
+    )
+    error_message = "The health check must be HTTPS on the domain, port 443, /api/health, every 30 s, 3 failures, with SNI."
+  }
+
+  assert {
+    condition = (
+      aws_cloudwatch_metric_alarm.site_down.region == "us-east-1"
+      && aws_cloudwatch_metric_alarm.site_down.namespace == "AWS/Route53"
+      && aws_cloudwatch_metric_alarm.site_down.metric_name == "HealthCheckStatus"
+      && aws_cloudwatch_metric_alarm.site_down.dimensions == tomap({ HealthCheckId = aws_route53_health_check.site.id })
+      && aws_cloudwatch_metric_alarm.site_down.statistic == "Minimum"
+      && aws_cloudwatch_metric_alarm.site_down.period == 60
+      && aws_cloudwatch_metric_alarm.site_down.evaluation_periods == 2
+      && aws_cloudwatch_metric_alarm.site_down.datapoints_to_alarm == 2
+      && aws_cloudwatch_metric_alarm.site_down.comparison_operator == "LessThanThreshold"
+      && aws_cloudwatch_metric_alarm.site_down.threshold == 1
+      && aws_cloudwatch_metric_alarm.site_down.treat_missing_data == "breaching"
+    )
+    error_message = "The site-down alarm must watch the health check's HealthCheckStatus (Minimum, 60 s, 2 of 2, < 1) from us-east-1, and breach on missing data."
+  }
+}
+
+run "NFR_backups_no_verified_backup_for_26_hours_alarms" {
+  command = plan
+
+  assert {
+    condition = (
+      aws_cloudwatch_metric_alarm.backup_missing.namespace == "Roadmap/POC"
+      && aws_cloudwatch_metric_alarm.backup_missing.metric_name == "BackupVerified"
+      && aws_cloudwatch_metric_alarm.backup_missing.statistic == "Sum"
+      && aws_cloudwatch_metric_alarm.backup_missing.period == 3600
+      && aws_cloudwatch_metric_alarm.backup_missing.evaluation_periods == 26
+      && aws_cloudwatch_metric_alarm.backup_missing.datapoints_to_alarm == 26
+      && aws_cloudwatch_metric_alarm.backup_missing.comparison_operator == "LessThanThreshold"
+      && aws_cloudwatch_metric_alarm.backup_missing.threshold == 1
+      && aws_cloudwatch_metric_alarm.backup_missing.treat_missing_data == "breaching"
+    )
+    error_message = "The backup alarm must be Sum of BackupVerified over 3600 s, 26 of 26, < 1, breaching on missing data."
+  }
+}
+
+run "NFR_observability_both_disks_alarm_over_80_percent" {
+  command = plan
+
+  assert {
+    condition = (
+      toset(keys(aws_cloudwatch_metric_alarm.disk)) == toset(["root", "data"])
+      && aws_cloudwatch_metric_alarm.disk["root"].alarm_name == "roadmap-poc-disk-root"
+      && aws_cloudwatch_metric_alarm.disk["data"].alarm_name == "roadmap-poc-disk-data"
+      && aws_cloudwatch_metric_alarm.disk["root"].dimensions == tomap({ path = "/", fstype = "xfs" })
+      && aws_cloudwatch_metric_alarm.disk["data"].dimensions == tomap({ path = "/srv/mongo", fstype = "xfs" })
+      && alltrue([
+        for a in values(aws_cloudwatch_metric_alarm.disk) :
+        a.namespace == "CWAgent" && a.metric_name == "disk_used_percent" && a.statistic == "Maximum"
+        && a.period == 300 && a.evaluation_periods == 2 && a.datapoints_to_alarm == 2
+        && a.comparison_operator == "GreaterThanThreshold" && a.threshold == 80 && a.treat_missing_data == "breaching"
+      ])
+    )
+    error_message = "Both disk alarms must watch disk_used_percent (path and fstype xfs), Maximum over 300 s, 2 of 2, > 80, breaching."
+  }
+}
+
+run "NFR_observability_every_alarm_notifies_on_alarm_and_on_recovery" {
+  command = plan
+
+  assert {
+    condition = alltrue([
+      for a in concat(
+        [
+          aws_cloudwatch_metric_alarm.api_5xx,
+          aws_cloudwatch_metric_alarm.api_p95,
+          aws_cloudwatch_metric_alarm.site_down,
+          aws_cloudwatch_metric_alarm.backup_missing,
+        ],
+        values(aws_cloudwatch_metric_alarm.disk),
+      ) :
+      length(a.alarm_actions) > 0 && a.alarm_actions == a.ok_actions
+    ])
+    error_message = "Every alarm must have the same non-empty alarm_actions and ok_actions."
+  }
+
+  assert {
+    condition = (
+      aws_sns_topic.alerts.name == "roadmap-poc-alerts"
+      && aws_sns_topic.alerts.kms_master_key_id == aws_kms_key.main.arn
+      && aws_sns_topic_subscription.alerts_email.protocol == "email"
+      && aws_sns_topic_subscription.alerts_email.endpoint == "alerts@example.com"
+      && contains(one([for s in jsondecode(aws_kms_key.main.policy).Statement : s.Principal.Service if s.Sid == "SesAndSnsUseTheKeyForThisAccount"]), "cloudwatch.amazonaws.com")
+    )
+    error_message = "The alerts topic must be encrypted with the main key, emailed to alert_email, and the key must allow CloudWatch."
+  }
+}
+
+run "NFR_observability_us_east_1_uses_one_topic" {
+  command = plan
+
+  variables {
+    region = "us-east-1"
+  }
+
+  assert {
+    condition     = length(aws_sns_topic.alerts_health) == 0 && length(aws_kms_key.alerts_health) == 0
+    error_message = "In us-east-1 there must be no separate health topic or key."
+  }
+
+  assert {
+    condition     = local.health_alarm_topic_arn == aws_sns_topic.alerts.arn
+    error_message = "In us-east-1 the site-down alarm must use the main alerts topic."
+  }
+}
+
+run "NFR_observability_another_region_gets_its_own_encrypted_us_east_1_topic" {
+  command = plan
+
+  variables {
+    region = "eu-west-1"
+  }
+
+  assert {
+    condition = (
+      length(aws_sns_topic.alerts_health) == 1
+      && aws_sns_topic.alerts_health[0].name == "roadmap-poc-alerts-health"
+      && aws_sns_topic.alerts_health[0].kms_master_key_id == aws_kms_key.alerts_health[0].arn
+      && aws_kms_key.alerts_health[0].enable_key_rotation == true
+      && aws_sns_topic_subscription.alerts_health_email[0].endpoint == "alerts@example.com"
+      && toset(one([for s in jsondecode(aws_kms_key.alerts_health[0].policy).Statement : s.Principal.Service if s.Sid == "CloudWatchAndSnsUseTheKeyForThisAccount"]))
+      == toset(["sns.amazonaws.com", "cloudwatch.amazonaws.com"])
+    )
+    error_message = "Away from us-east-1 there must be an encrypted (rotating key) roadmap-poc-alerts-health topic with an email subscription."
+  }
+
+  assert {
+    condition = (
+      one(aws_cloudwatch_metric_alarm.site_down.alarm_actions) == aws_sns_topic.alerts_health[0].arn
+      && one(aws_cloudwatch_metric_alarm.site_down.ok_actions) == aws_sns_topic.alerts_health[0].arn
+    )
+    error_message = "The site-down alarm must use the us-east-1 health topic."
+  }
+}
+
+run "NFR_observability_a_bad_alert_email_is_rejected" {
+  command = plan
+
+  variables {
+    alert_email = "not an email"
+  }
+
+  expect_failures = [var.alert_email]
 }

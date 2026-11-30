@@ -36,8 +36,22 @@ Put your settings in a file, so later commands do not need them. The file is ign
 cat > deploy/poc/terraform/terraform.tfvars <<'EOF'
 domain         = "roadmap.example.com"
 hosted_zone_id = "Z0123456789ABCDEFGHIJ"
+alert_email    = "you@example.com"
 EOF
 ```
+
+The values in `terraform.tfvars`:
+
+| Name | What it is |
+| ---- | ---------- |
+| `domain` | The host name the app is served on. |
+| `hosted_zone_id` | The Route 53 hosted zone that holds the domain. |
+| `alert_email` | Where alarm emails go (see "Alarms" under "Keep it running"). Use an address you read every day. |
+| `github_repository` | Optional. Only if the repository is not `ltrainsb1/roadmap`. |
+| `region` | Optional. Defaults to `us-east-1`. |
+| `create_dmarc` | Optional. Defaults to `true`. |
+
+After the apply, AWS sends a "Subscription Confirmation" email to `alert_email`. Click "Confirm subscription" in it. Until you do, no alarm email arrives. If `region` is not `us-east-1`, you get a second confirmation email, for the topic that carries the site-down alarm (Route 53 reports only in us-east-1). Click both.
 
 If this repository lives under a different GitHub name than `ltrainsb1/roadmap`, add a line `github_repository = "<owner>/<name>"`. Only that repository can deploy.
 
@@ -181,6 +195,24 @@ The script in step 5 cannot do these. They need a signed-in user. Do all of them
    Then run `sudo systemctl restart docker` and wait for the stack to come back. `sudo iptables -S ROADMAP-IMDS` must show the four allowed addresses and then the drop. If the rules are missing, look at `systemctl status roadmap-imds-guard`.
 
 ## Keep it running
+
+### Alarms
+
+Every alarm emails `alert_email` when it fires and again when it recovers. Do these checks once after the first deploy:
+
+1. `aws cloudwatch list-metrics --namespace CWAgent` shows two `disk_used_percent` metrics, one for `/` and one for `/srv/mongo`. Each must have exactly the dimensions `path` and `fstype`. If a metric has more, such as `device`, the disk alarms never see data and stay in "alarm", because they treat missing data as bad.
+2. Make a few requests to the site, wait about 15 minutes, then open the `roadmap-poc-api-p95` alarm in the CloudWatch console. It must show a p95 value. If it says "insufficient data" and mentions percentile support, CloudWatch doesn't support percentiles on this metric-filter metric, and the slow-API alarm needs a different design (decision H4 in the hardening plan).
+3. `roadmap-poc-site-down` is "OK" (in us-east-1).
+4. `roadmap-poc-backup-missing` is in "alarm" until the first verified backup. It turns "OK" after the first night's 03:00 run.
+
+| Alarm | It means | Check first |
+| ----- | -------- | ----------- |
+| `roadmap-poc-api-5xx` | The API answered with a server error 5 or more times in 5 minutes. | The `/roadmap-poc/api` log group in CloudWatch Logs. Search for `{ $.res.statusCode >= 500 }`. Then the traces in X-Ray. |
+| `roadmap-poc-api-p95` | The slowest 5% of API requests took over 500 ms, for 15 minutes in a row. | The same log group, looking at `responseTime`. Then memory and CPU on the server, and whether a backup or a PDF job was running. |
+| `roadmap-poc-site-down` | Route 53 could not get `/api/health` over HTTPS for 2 minutes. | Open the site yourself. If it fails, connect with SSM, run `sudo docker ps`, and read the `/roadmap-poc/caddy` log group. Check that the Elastic IP is still on the server. |
+| `roadmap-poc-backup-missing` | No verified backup in 26 hours. | `journalctl -u roadmap-backup.service -n 100` on the server. It includes the `verify-backup` output (steps 8 and 9). |
+| `roadmap-poc-disk-root` | The 30 GB root disk is over 80% full. | `sudo du -xh / --max-depth=2 \| sort -h \| tail`. Look at `/srv/mongo-backup`, Docker's images and `/var/log`. |
+| `roadmap-poc-disk-data` | The data disk (`/srv/mongo`) is over 80% full. | The size of MongoDB's data. Plan more space: grow the volume (step 10), then the file system. |
 
 ### 8. Times and what is kept
 
@@ -410,9 +442,10 @@ At list prices, per month:
 | 50 GB of gp3 disk (30 GB root, 20 GB data) | $4 |
 | Public IPv4 address | $3.65 |
 | KMS key | $1 |
+| Route 53 health check, six alarms and CloudWatch logs | about $1 |
 | S3, ECR, SES and Route 53 | a few dollars |
 
-That is about $60 a month. The PRD said $33. The difference is the larger server, which the memory measurements called for (ClamAV and Chromium can reach 4.5 GiB together), and the charge AWS now makes for every public IPv4 address.
+That is about $61 a month. The PRD said $33. The difference is the larger server, which the memory measurements called for (ClamAV and Chromium can reach 4.5 GiB together), and the charge AWS now makes for every public IPv4 address.
 
 ### 15. Tear it down
 

@@ -33,3 +33,8 @@ output "deploy_role_arn" {
   description = "The role the deploy workflow assumes (GitHub variable POC_DEPLOY_ROLE_ARN)."
   value       = aws_iam_role.deploy.arn
 }
+
+output "alerts_topic_arn" {
+  description = "The SNS topic that alarm emails go through."
+  value       = aws_sns_topic.alerts.arn
+}

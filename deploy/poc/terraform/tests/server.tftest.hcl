@@ -8,6 +8,10 @@ mock_provider "aws" {
   }
 }
 
+mock_provider "aws" {
+  alias = "us_east_1"
+}
+
 override_data {
   target = data.aws_caller_identity.current
   values = {
@@ -49,6 +53,7 @@ override_resource {
 variables {
   domain         = "roadmap.example.com"
   hosted_zone_id = "Z0123456789ABCDEFGHIJ"
+  alert_email    = "alerts@example.com"
 }
 
 run "NFR_POC_the_instance_is_a_t4g_large_with_IMDSv2_required_and_hop_limit_2" {

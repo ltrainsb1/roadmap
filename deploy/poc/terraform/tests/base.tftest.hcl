@@ -9,6 +9,10 @@ mock_provider "aws" {
   }
 }
 
+mock_provider "aws" {
+  alias = "us_east_1"
+}
+
 override_data {
   target = data.aws_caller_identity.current
   values = {
@@ -35,6 +39,7 @@ override_resource {
 variables {
   domain         = "roadmap.example.com"
   hosted_zone_id = "Z0123456789ABCDEFGHIJ"
+  alert_email    = "alerts@example.com"
 }
 
 run "NFR_data_protection_every_bucket_blocks_public_access_and_uses_the_KMS_key" {

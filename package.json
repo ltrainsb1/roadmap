@@ -3,9 +3,12 @@
   "private": true,
   "type": "module",
   "packageManager": "pnpm@9.0.0",
-  "engines": { "node": ">=24" },
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
     "lint": "eslint .",
+    "test:lint-rules": "node --test tools/eslint-rules/",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test --",
     "test:e2e": "pnpm --filter @roadmap/web test:e2e"
@@ -13,6 +16,8 @@
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@types/node": "^24.0.0",
+    "@typescript-eslint/rule-tester": "8.73.0",
+    "@typescript-eslint/utils": "8.73.0",
     "@vitest/coverage-v8": "^5.1.1",
     "eslint": "^10.0.0",
     "globals": "^17.0.0",

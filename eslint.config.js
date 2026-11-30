@@ -1,6 +1,7 @@
 import js from '@eslint/js';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
+import noRawDb from './tools/eslint-rules/no-raw-db.js';
 
 export default tseslint.config(
   { ignores: ['**/dist/**', '**/coverage/**', '**/node_modules/**', '.superpowers/**'] },
@@ -22,7 +23,9 @@ export default tseslint.config(
   {
     files: ['apps/api/src/**/*.ts'],
     ignores: ['apps/api/src/db/**'],
+    plugins: { local: { rules: { 'no-raw-db': noRawDb } } },
     rules: {
+      'local/no-raw-db': 'error',
       'no-restricted-imports': [
         'error',
         {

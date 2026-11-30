@@ -18,6 +18,7 @@ import type { ProjectView } from './projects/ViewSwitcher.tsx';
 import { PickerPage } from './roadmaps/PickerPage.tsx';
 import { RoadmapIndex, RoadmapLayout } from './roadmaps/RoadmapLayout.tsx';
 import { CalendarSettingsPage } from './settings/CalendarSettingsPage.tsx';
+import { ProfilePage } from './settings/ProfilePage.tsx';
 import { NotificationSettingsPage } from './settings/NotificationSettingsPage.tsx';
 import { SecurityPage } from './settings/SecurityPage.tsx';
 import { SnapshotsPage } from './snapshots/SnapshotsPage.tsx';
@@ -155,6 +156,14 @@ export function App() {
             element={
               <RequireAuth>
                 <CalendarSettingsPage />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/settings/profile"
+            element={
+              <RequireAuth>
+                <ProfilePage />
               </RequireAuth>
             }
           />

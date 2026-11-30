@@ -173,6 +173,10 @@ describe('describeAuditEvent', () => {
     );
   });
 
+  test('Profile: user.profile_updated says the person updated their profile', () => {
+    expect(describeAuditEvent(event({ action: 'user.profile_updated', target: { type: 'user', id: 'u1' } }), nameOf)).toBe('Maria updated their profile.');
+  });
+
   test('FR-5: user.unsubscribed says the person turned off their emails from an email link', () => {
     const after = { prefs: { assigned: 'off', mentioned: 'off', dates_changed: 'off', due_soon: 'off' } };
     expect(describeAuditEvent(event({ action: 'user.unsubscribed', target: { type: 'user', id: 'u1' }, after }), nameOf)).toBe(

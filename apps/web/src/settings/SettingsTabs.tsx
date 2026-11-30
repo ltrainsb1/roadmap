@@ -1,8 +1,9 @@
 import { Link } from 'react-router-dom';
 
-export type SettingsTab = 'security' | 'notifications' | 'calendar';
+export type SettingsTab = 'profile' | 'security' | 'notifications' | 'calendar';
 
 const TABS: ReadonlyArray<{ tab: SettingsTab; to: string; label: string }> = [
+  { tab: 'profile', to: '/settings/profile', label: 'Profile' },
   { tab: 'security', to: '/settings/security', label: 'Security' },
   { tab: 'notifications', to: '/settings/notifications', label: 'Email notifications' },
   { tab: 'calendar', to: '/settings/calendar', label: 'Calendar feed' },

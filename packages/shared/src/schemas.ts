@@ -73,12 +73,21 @@ const isTimeZone = (tz: string): boolean => {
   }
 };
 
+const personNameSchema = z.string().trim().min(1).max(120);
+const timeZoneSchema = z.string().min(1).max(64).refine(isTimeZone, 'unknown time zone');
+
 export const acceptInviteRequestSchema = z.object({
-  name: z.string().trim().min(1).max(120),
+  name: personNameSchema,
   password: passwordSchema,
-  timezone: z.string().min(1).max(64).refine(isTimeZone, 'unknown time zone').optional(),
+  timezone: timeZoneSchema.optional(),
 });
 export type AcceptInviteRequest = z.infer<typeof acceptInviteRequestSchema>;
+
+/** The signed-in person's own name and time zone; each is changed only when sent, and at least one must be. */
+export const updateProfileRequestSchema = z
+  .object({ name: personNameSchema.optional(), timezone: timeZoneSchema.optional() })
+  .refine((v) => v.name !== undefined || v.timezone !== undefined, 'send a name or a time zone');
+export type UpdateProfileRequest = z.infer<typeof updateProfileRequestSchema>;
 
 export const acceptInviteResponseSchema = z.object({
   roadmapId: z.string(),
@@ -154,6 +163,7 @@ export const AUDIT_ACTIONS = [
   'snapshot.revoke',
   'snapshot.access',
   'snapshot.locked',
+  'user.profile_updated',
   'user.notification_prefs',
   'user.calendar_feed',
   'user.unsubscribed',

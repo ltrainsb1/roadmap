@@ -2,6 +2,7 @@ import {
   loginRequestSchema,
   loginResponseSchema,
   meResponseSchema,
+  updateProfileRequestSchema,
   type MeResponse,
 } from '@roadmap/shared';
 import { randomBytes } from 'node:crypto';
@@ -281,6 +282,14 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
     return reply.status(204).send();
   });
 
+  const userOf = (user: UserDoc): MeResponse['user'] => ({
+    id: user._id,
+    email: user.email,
+    name: user.name,
+    timezone: user.timezone,
+    ...factorsOf(user),
+  });
+
   r.get(
     '/api/me',
     { config: { auth: { level: 'full' } }, schema: { response: { 200: meResponseSchema } } },
@@ -289,10 +298,43 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
       const user = await actor.db.collection('users').findOne({ _id: actor.userId });
       if (!user) throw new HttpError(401, 'unauthenticated');
       return {
-        user: { id: user._id, email: user.email, name: user.name, timezone: user.timezone, ...factorsOf(user) },
+        user: userOf(user),
         csrfToken: actor.csrfToken,
         memberships: await listMemberships(actor.db, actor.userId),
       };
+    },
+  );
+
+  // Changes only what is sent. The body is checked here, not by the route schema, because this answers 422, not 400.
+  r.patch(
+    '/api/me',
+    { config: { auth: { level: 'full' } }, schema: { response: { 200: z.object({ user: meResponseSchema.shape.user }) } } },
+    async (req) => {
+      const actor = req.actor!;
+      const parsed = updateProfileRequestSchema.safeParse(req.body);
+      if (!parsed.success) {
+        const badZone = parsed.error.issues.some((i) => i.path[0] === 'timezone');
+        throw new HttpError(422, badZone ? 'invalid_timezone' : 'validation');
+      }
+      const { name, timezone } = parsed.data;
+      return actor.db.withTransaction(async (s) => {
+        const user = await s.collection('users').findOne({ _id: actor.userId });
+        if (!user) throw new HttpError(401, 'unauthenticated');
+        const set: { name?: string; timezone?: string } = {};
+        if (name !== undefined && name !== user.name) set.name = name;
+        if (timezone !== undefined && timezone !== user.timezone) set.timezone = timezone;
+        if (Object.keys(set).length === 0) return { user: userOf(user) };
+        await s.collection('users').updateOne({ _id: actor.userId }, { $set: set });
+        await audit.record(s, {
+          action: 'user.profile_updated',
+          actor: { type: 'user', userId: actor.userId },
+          target: { type: 'user', id: actor.userId },
+          before: { name: user.name, timezone: user.timezone },
+          after: { name: set.name ?? user.name, timezone: set.timezone ?? user.timezone },
+          ip: req.ip,
+        });
+        return { user: userOf({ ...user, ...set }) };
+      });
     },
   );
 }

@@ -137,6 +137,24 @@ describe('worker: digests', () => {
     expect(to(mail, w.me)).toHaveLength(1);
   });
 
+  test('FR-5 digest: changing time zone doesn\'t send a second digest for the same local date', async () => {
+    // 08:00 in Los Angeles on 1 Dec 2026 is 16:00Z; at 18:00Z it is 08:00 the same day in Honolulu.
+    const w = await world('America/Los_Angeles');
+    await w.change('alpha', '2026-12-01T10:00:00Z');
+    const c = clock('2026-12-01T16:00:00Z');
+    const mail = new MemoryMailer();
+    const d = workerDeps(t, c, mail);
+    await runPass(d);
+    expect(to(mail, w.me)).toHaveLength(1);
+    expect(to(mail, w.me)[0]!.subject).toBe('Your roadmap updates for 1 Dec 2026');
+
+    await w.change('beta', '2026-12-01T17:00:00Z');
+    await scoped(t.db, w.tenantId).collection('users').updateOne({ _id: w.me._id }, { $set: { timezone: 'Pacific/Honolulu' } });
+    c.set('2026-12-01T18:05:00Z');
+    await runPass(d);
+    expect(to(mail, w.me)).toHaveLength(1);
+  });
+
   test('FR-5.2: a digest whose rows all belong to a roadmap the person left is not sent', async () => {
     const w = await world('UTC');
     await w.change('beta', '2026-11-06T06:00:00Z');

@@ -98,6 +98,8 @@ export function describeAuditEvent(e: AuditEvent, nameOf: (userId: string) => st
       return 'A snapshot was opened.';
     case 'snapshot.locked':
       return 'A snapshot link was locked after too many wrong passwords.';
+    case 'user.profile_updated':
+      return `${who} updated their profile.`;
     case 'user.notification_prefs':
       return `${who} changed their email notification settings.`;
     case 'user.unsubscribed':

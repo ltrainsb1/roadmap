@@ -57,7 +57,38 @@ test('ZAP gate: an allow-list entry that matches nothing fails', () => {
   assert.match(out, /99999.*matches no alert/);
 });
 
-test('ZAP gate: an empty report passes', () => {
-  assert.equal(run({ site: [] }).code, 0);
+test('ZAP gate: a reachable site with zero alerts passes', () => {
   assert.equal(run(report()).code, 0);
+  assert.equal(run({ site: [{ '@name': 'https://localhost', alerts: [] }] }).code, 0);
+});
+
+test('ZAP gate: a report with no site fails', () => {
+  for (const r of [{}, { site: [] }]) {
+    const { code, out } = run(r);
+    assert.equal(code, 1);
+    assert.match(out, /reached nothing/);
+  }
+});
+
+function runFiles(reportText, allowText) {
+  const dir = mkdtempSync(join(tmpdir(), 'zap-gate-'));
+  const r = join(dir, 'zap.json');
+  const a = join(dir, 'allow.json');
+  if (reportText !== null) writeFileSync(r, reportText);
+  if (allowText !== null) writeFileSync(a, allowText);
+  return spawnSync(process.execPath, [gate, r, a], { encoding: 'utf8' });
+}
+
+test('ZAP gate: a missing report file fails', () => {
+  assert.equal(runFiles(null, '[]').status, 1);
+});
+
+test('ZAP gate: a report that is not JSON fails', () => {
+  assert.equal(runFiles('<html>not json', '[]').status, 1);
+});
+
+test('ZAP gate: an allow-list that is not an array fails', () => {
+  const res = runFiles(JSON.stringify(report()), '{"pluginid":"1","reason":"x"}');
+  assert.equal(res.status, 1);
+  assert.match(res.stderr, /must be an array/);
 });

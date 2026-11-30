@@ -26,7 +26,13 @@ if (!Array.isArray(allow)) {
   process.exit(1);
 }
 
-const alerts = (report.site ?? []).flatMap((site) => site.alerts ?? []);
+// A scan that never reached the site (TLS failure, wrong host) leaves no site entry. That must not pass.
+if (!Array.isArray(report.site) || report.site.length === 0) {
+  console.error('zap-gate: the report has no site entry, so the scan reached nothing');
+  process.exit(1);
+}
+
+const alerts = report.site.flatMap((site) => site.alerts ?? []);
 const problems = [];
 
 for (const entry of allow) {

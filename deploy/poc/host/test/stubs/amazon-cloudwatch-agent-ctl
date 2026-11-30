@@ -1,0 +1,2 @@
+#!/usr/bin/env bash
+echo "amazon-cloudwatch-agent-ctl $*" >> "$STUB_LOG"

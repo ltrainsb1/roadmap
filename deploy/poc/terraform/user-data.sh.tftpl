@@ -3,7 +3,7 @@
 # deploy reads the settings from SSM. See D2 and D3.
 set -euo pipefail
 
-dnf install -y docker
+dnf install -y docker amazon-cloudwatch-agent
 
 # The Compose plugin, from the pinned release and checked against the SHA-256 the release publishes.
 tmp=$(mktemp)

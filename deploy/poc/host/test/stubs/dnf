@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Fake dnf: logs the call and, for the CloudWatch agent, "installs" the control script under $CWAGENT_DIR.
+echo "dnf $*" >> "$STUB_LOG"
+[[ -z "${STUB_DNF_FAIL:-}" ]] || { echo "dnf failed" >&2; exit 1; }
+if [[ "$*" == *amazon-cloudwatch-agent* ]]; then
+  mkdir -p "$CWAGENT_DIR/bin"
+  cp "$(dirname "${BASH_SOURCE[0]}")/amazon-cloudwatch-agent-ctl" "$CWAGENT_DIR/bin/amazon-cloudwatch-agent-ctl"
+fi

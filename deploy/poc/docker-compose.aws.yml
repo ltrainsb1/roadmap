@@ -7,29 +7,77 @@
 # as the variables listed in api.env.example's header. API_ENV_FILE and WORKER_ENV_FILE point the base file's own
 # env_file at /run/roadmap/api.env and worker.env, so this file sets no env_file (Compose would add a second list to
 # the first, not replace it). SES_CONFIGURATION_SET and SES_EVENTS_QUEUE_URL live in those two files too.
+#
+# Every service logs to CloudWatch through Docker's awslogs driver, into the group Terraform made for it
+# (terraform/logs.tf). The region is not set here: the driver takes it from the instance's metadata. The server's
+# role can create streams but not groups, so awslogs-create-group is "false".
 services:
+  mongo:
+    logging:
+      driver: awslogs
+      options:
+        awslogs-group: /roadmap-poc/mongo
+        awslogs-stream: mongo
+        awslogs-create-group: "false"
+
   api:
     image: ${REGISTRY:?set REGISTRY}/roadmap-poc-api:${RELEASE:?set RELEASE}
     pull_policy: always
+    logging:
+      driver: awslogs
+      options:
+        awslogs-group: /roadmap-poc/api
+        awslogs-stream: api
+        awslogs-create-group: "false"
 
   # The worker runs the API's image (node dist/worker.js).
   worker:
     image: ${REGISTRY}/roadmap-poc-api:${RELEASE}
     pull_policy: always
+    logging:
+      driver: awslogs
+      options:
+        awslogs-group: /roadmap-poc/worker
+        awslogs-stream: worker
+        awslogs-create-group: "false"
 
   pdf:
     image: ${REGISTRY}/roadmap-poc-pdf:${RELEASE}
     pull_policy: always
+    logging:
+      driver: awslogs
+      options:
+        awslogs-group: /roadmap-poc/pdf
+        awslogs-stream: pdf
+        awslogs-create-group: "false"
 
   caddy:
     image: ${REGISTRY}/roadmap-poc-caddy:${RELEASE}
     pull_policy: always
+    logging:
+      driver: awslogs
+      options:
+        awslogs-group: /roadmap-poc/caddy
+        awslogs-stream: caddy
+        awslogs-create-group: "false"
 
   clamav:
     image: ${REGISTRY}/roadmap-poc-clamav:${RELEASE}
     pull_policy: always
+    logging:
+      driver: awslogs
+      options:
+        awslogs-group: /roadmap-poc/clamav
+        awslogs-stream: clamav
+        awslogs-create-group: "false"
 
   # Traces go to X-Ray: this mount replaces the base file's debug.yaml at the same target.
   otel-collector:
+    logging:
+      driver: awslogs
+      options:
+        awslogs-group: /roadmap-poc/otel-collector
+        awslogs-stream: otel-collector
+        awslogs-create-group: "false"
     volumes:
       - ./otel/xray.yaml:/etc/otelcol/config.yaml:ro

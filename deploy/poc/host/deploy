@@ -18,6 +18,7 @@ env_dir=${ROADMAP_ENV_DIR:-/run/roadmap}
 root=${ROADMAP_ROOT:-/opt/roadmap}
 data_dir=${ROADMAP_DATA_DIR:-/srv/mongo}
 systemd_dir=${SYSTEMD_DIR:-/etc/systemd/system}
+cwagent_dir=${CWAGENT_DIR:-/opt/aws/amazon-cloudwatch-agent}
 keep=5
 
 release=${1:-}
@@ -95,6 +96,19 @@ systemctl enable --now roadmap-patch.timer
 # allowed addresses or the script has its rules applied now, not at the next Docker restart.
 systemctl enable roadmap-imds-guard.service
 systemctl restart roadmap-imds-guard.service
+
+# The CloudWatch agent (disk metrics). First boot installs it; this installs it on a server built before that. The
+# release is already up, so a failure here is reported but does not make the deploy fail (exit 1 means rolled back).
+cw_ctl=$cwagent_dir/bin/amazon-cloudwatch-agent-ctl
+if [[ ! -x "$cw_ctl" ]]; then
+  dnf install -y amazon-cloudwatch-agent || echo "deploy: could not install amazon-cloudwatch-agent." >&2
+fi
+if [[ -x "$cw_ctl" ]]; then
+  mkdir -p "$cwagent_dir/etc"
+  install -m 0644 "$poc/cloudwatch-agent.json" "$cwagent_dir/etc/roadmap.json"
+  "$cw_ctl" -a fetch-config -m ec2 -s -c "file:$cwagent_dir/etc/roadmap.json" \
+    || echo "deploy: the CloudWatch agent did not load its configuration." >&2
+fi
 
 # Everything past the newest 5 (by modification time) goes, except the release just started and the one before it.
 # shellcheck disable=SC2012 # release names are plain (checked above), and the order is by modification time

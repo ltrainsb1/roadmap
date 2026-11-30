@@ -24,6 +24,17 @@ resource "aws_kms_key" "main" {
           StringEquals = { "aws:SourceAccount" = data.aws_caller_identity.current.account_id }
         }
       },
+      {
+        # CloudWatch Logs encrypts the /roadmap-poc/* log groups (logs.tf). The encryption context pins it to them.
+        Sid       = "CloudWatchLogsForTheProjectGroups"
+        Effect    = "Allow"
+        Principal = { Service = "logs.${var.region}.amazonaws.com" }
+        Action    = ["kms:Encrypt*", "kms:Decrypt*", "kms:ReEncrypt*", "kms:GenerateDataKey*", "kms:Describe*"]
+        Resource  = "*"
+        Condition = {
+          ArnLike = { "kms:EncryptionContext:aws:logs:arn" = "arn:aws:logs:${var.region}:${data.aws_caller_identity.current.account_id}:log-group:/roadmap-poc/*" }
+        }
+      },
     ]
   })
 }

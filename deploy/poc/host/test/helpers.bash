@@ -11,6 +11,7 @@ setup_server() {
   export ROADMAP_DATA_DIR="$SERVER/data"
   export ROADMAP_BACKUP_DIR="$SERVER/backup"
   export SYSTEMD_DIR="$SERVER/systemd"
+  export CWAGENT_DIR="$SERVER/cwagent"
   export STUB_LOG="$SERVER/calls.log"
   export STUB_S3_DIR="$SERVER/s3"
   export STUB_STATE="$SERVER/state"
@@ -22,8 +23,15 @@ setup_server() {
   # As under systemd or SSM Run Command: no region set, so the scripts ask the metadata service (the curl stub).
   unset AWS_REGION AWS_DEFAULT_REGION
   export PATH="$BATS_TEST_DIRNAME/stubs:$PATH"
+  # The agent is installed unless a test removes it: its control script is where the package puts it.
+  install_cw_agent
   # Every parameter the env-map names, as `aws ssm ... --output text` prints them (name, tab, value).
   write_ssm
+}
+
+install_cw_agent() {
+  mkdir -p "$CWAGENT_DIR/bin"
+  cp "$BATS_TEST_DIRNAME/stubs/amazon-cloudwatch-agent-ctl" "$CWAGENT_DIR/bin/"
 }
 
 write_ssm() {

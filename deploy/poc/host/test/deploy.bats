@@ -101,6 +101,31 @@ compose_calls() { grep '^docker compose' "$STUB_LOG" || true; }
   logged "systemctl restart roadmap-imds-guard.service"
 }
 
+@test "NFR observability: deploy loads the agent config" {
+  run "$HOST_DIR/deploy" rel-new
+  [ "$status" -eq 0 ]
+  cmp "$POC_DIR/cloudwatch-agent.json" "$CWAGENT_DIR/etc/roadmap.json"
+  logged "amazon-cloudwatch-agent-ctl -a fetch-config -m ec2 -s -c file:$CWAGENT_DIR/etc/roadmap.json"
+  not_logged 'dnf '
+}
+
+@test "NFR observability: deploy installs the agent when it's missing" {
+  rm -rf "$CWAGENT_DIR"
+  run "$HOST_DIR/deploy" rel-new
+  [ "$status" -eq 0 ]
+  logged "dnf install -y amazon-cloudwatch-agent"
+  logged "amazon-cloudwatch-agent-ctl -a fetch-config -m ec2 -s -c file:$CWAGENT_DIR/etc/roadmap.json"
+  cmp "$POC_DIR/cloudwatch-agent.json" "$CWAGENT_DIR/etc/roadmap.json"
+}
+
+@test "deploy still succeeds, and says so, when the agent can't be installed" {
+  rm -rf "$CWAGENT_DIR"
+  STUB_DNF_FAIL=1 run "$HOST_DIR/deploy" rel-new
+  [ "$status" -eq 0 ]
+  contains "$output" "could not install amazon-cloudwatch-agent"
+  [ "$(cat "$ROADMAP_ROOT/current")" = "rel-new" ]
+}
+
 @test "deploy keeps only the newest 5 release folders" {
   rm -rf "$ROADMAP_ROOT/releases"/*
   for i in 1 2 3 4 5 6 7; do

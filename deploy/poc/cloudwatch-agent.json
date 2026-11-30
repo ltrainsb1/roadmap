@@ -1,0 +1,17 @@
+{
+  "agent": {
+    "metrics_collection_interval": 60,
+    "omit_hostname": true,
+    "run_as_user": "cwagent"
+  },
+  "metrics": {
+    "namespace": "CWAgent",
+    "metrics_collected": {
+      "disk": {
+        "measurement": ["used_percent"],
+        "resources": ["/", "/srv/mongo"],
+        "drop_device": true
+      }
+    }
+  }
+}

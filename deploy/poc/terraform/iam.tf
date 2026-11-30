@@ -88,6 +88,33 @@ resource "aws_iam_role_policy" "server" {
         Action   = ["kms:Decrypt", "kms:GenerateDataKey"]
         Resource = [aws_kms_key.main.arn]
       },
+      {
+        # The awslogs driver and the CloudWatch agent write into the groups Terraform made (logs.tf). No CreateLogGroup.
+        Sid    = "WriteOwnLogs"
+        Effect = "Allow"
+        Action = ["logs:CreateLogStream", "logs:PutLogEvents"]
+        Resource = flatten([
+          for n in local.log_services : [local.log_group_arns[n], "${local.log_group_arns[n]}:log-stream:*"]
+        ])
+      },
+      {
+        # The collector's traces, and the sampling rules it polls. X-Ray offers no resource to scope these to.
+        Sid      = "XRayTraces"
+        Effect   = "Allow"
+        Action   = ["xray:PutTraceSegments", "xray:PutTelemetryRecords", "xray:GetSamplingRules", "xray:GetSamplingTargets", "xray:GetSamplingStatisticSummaries"]
+        Resource = ["*"]
+      },
+      {
+        # The agent's disk metrics (CWAgent) and verify-backup's BackupVerified (Roadmap/POC). PutMetricData has no
+        # resource to scope to, so the namespace condition is the limit.
+        Sid      = "PutOwnMetrics"
+        Effect   = "Allow"
+        Action   = ["cloudwatch:PutMetricData"]
+        Resource = ["*"]
+        Condition = {
+          StringEquals = { "cloudwatch:namespace" = ["CWAgent", "Roadmap/POC"] }
+        }
+      },
     ]
   })
 }

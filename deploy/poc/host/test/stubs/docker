@@ -22,7 +22,12 @@ if [[ "$*" == *mongorestore* ]]; then
 fi
 if [[ "$*" == *mongosh* ]]; then
   # The drop of the scratch database prints nothing; the collection check prints the names missing from it.
-  if [[ "$*" != *dropDatabase* ]]; then
+  if [[ "$*" == *dropDatabase* ]]; then
+    # STUB_DROP_FAIL_FROM=N: the Nth and later drops fail.
+    n=$(( $(cat "$STUB_STATE/drop-count" 2>/dev/null || echo 0) + 1 ))
+    echo "$n" > "$STUB_STATE/drop-count"
+    if [[ -n "${STUB_DROP_FAIL_FROM:-}" ]] && (( n >= STUB_DROP_FAIL_FROM )); then echo "drop failed" >&2; exit 1; fi
+  else
     [[ -z "${STUB_MISSING_COLLECTIONS:-}" ]] || echo "$STUB_MISSING_COLLECTIONS"
   fi
   exit 0

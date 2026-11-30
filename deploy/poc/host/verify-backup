@@ -39,15 +39,26 @@ fail() {
 # Run it first: the Compose settings below need that file and the release in $root/current.
 files=${COMPOSE_FILES:-}
 compose_args=()
+dropped=''
 drop_scratch() {
   # Before the Compose settings are known there is nothing to drop.
   [[ ${#compose_args[@]} -gt 0 ]] || return 0
   # shellcheck disable=SC2016 # the single quotes are on purpose: $1 and the password are read inside the container
   docker compose "${compose_args[@]}" exec -T -u root mongo bash -c \
     'exec mongosh --quiet -u root -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --eval "db.getSiblingDB(\"$1\").dropDatabase()"' \
-    drop "$scratch" > /dev/null || echo "verify-backup: could not drop $scratch; drop it by hand" >&2
+    drop "$scratch" > /dev/null
 }
-trap drop_scratch EXIT
+# On exit the scratch database is dropped if no step has done it yet. A drop that fails turns an exit status of 0 into 1.
+cleanup() {
+  local status=$?
+  rm -f -- "${log:-}"
+  if [[ -z "$dropped" ]] && ! drop_scratch; then
+    echo "verify-backup: could not drop $scratch; drop it by hand" >&2
+    [[ $status -ne 0 ]] || status=1
+  fi
+  exit "$status"
+}
+trap cleanup EXIT
 
 set_compose_args() {
   local f
@@ -66,7 +77,11 @@ if [[ -n "$files" || -s "$root/current" ]]; then set_compose_args; fi
 
 echo "verify-backup: restoring $date into $scratch" >&2
 log=$(mktemp)
-trap 'rm -f -- "$log"; drop_scratch' EXIT
+# A copy left behind by an earlier run would make a collection missing from tonight's backup look present
+# (mongorestore --drop only replaces the collections it restores), so start from nothing.
+if [[ ${#compose_args[@]} -gt 0 ]]; then
+  drop_scratch || fail "could not drop an earlier $scratch; drop it by hand"
+fi
 if ! "$here/restore-mongo" "$date" --to "$scratch" > "$log" 2>&1; then
   cat "$log" >&2
   fail "restore of $date failed"
@@ -89,6 +104,10 @@ if ! missing=$(docker compose "${compose_args[@]}" exec -T -u root mongo bash -c
   fail "could not list the collections to compare"
 fi
 [[ -z "$missing" ]] || fail "collections missing from $scratch: $(echo "$missing" | tr '\n' ' ')"
+
+# Dropped here, before the metric, so a copy that cannot be dropped means no BackupVerified.
+drop_scratch || fail "could not drop $scratch; drop it by hand"
+dropped=1
 
 echo "verify-backup: $date restored $restored document(s), every collection is present" >&2
 if [[ "${ROADMAP_METRICS:-}" == "off" ]]; then

@@ -64,6 +64,7 @@ dropped() { grep 'mongosh' "$STUB_LOG" | grep -q 'dropDatabase'; }
   STUB_RESTORE_SUMMARY="" run "$HOST_DIR/verify-backup"
   [ "$status" -ne 0 ]
   not_logged "put-metric-data"
+  dropped
 }
 
 @test "NFR backups: failed documents fail" {
@@ -104,4 +105,36 @@ dropped() { grep 'mongosh' "$STUB_LOG" | grep -q 'dropDatabase'; }
 @test "NFR backups: a failed metric put fails the run" {
   STUB_METRIC_FAIL=1 run "$HOST_DIR/verify-backup"
   [ "$status" -ne 0 ]
+}
+
+@test "NFR backups: a leftover restore_check is dropped before restore-mongo runs" {
+  run "$HOST_DIR/verify-backup"
+  [ "$status" -eq 0 ]
+  drop_line=$(grep -n 'dropDatabase' "$STUB_LOG" | head -n 1 | cut -d: -f1)
+  restore_line=$(grep -n 'aws s3 cp s3://' "$STUB_LOG" | head -n 1 | cut -d: -f1)
+  [ -n "$drop_line" ] && [ -n "$restore_line" ]
+  [ "$drop_line" -lt "$restore_line" ]
+  # And once more at the end, before the metric.
+  [ "$(grep -c 'dropDatabase' "$STUB_LOG")" -eq 2 ]
+}
+
+@test "NFR backups: a failing drop before the restore fails, restores nothing and publishes nothing" {
+  STUB_DROP_FAIL_FROM=1 run "$HOST_DIR/verify-backup"
+  [ "$status" -ne 0 ]
+  contains "$output" "verify-backup:"
+  not_logged "mongorestore"
+  not_logged "put-metric-data"
+}
+
+@test "NFR backups: a failing final drop after a good restore fails and publishes nothing" {
+  STUB_DROP_FAIL_FROM=2 run "$HOST_DIR/verify-backup"
+  [ "$status" -ne 0 ]
+  contains "$output" "drop it by hand"
+  not_logged "put-metric-data"
+}
+
+@test "NFR backups: a failing final drop keeps an earlier failure's exit status" {
+  STUB_DROP_FAIL_FROM=2 STUB_RESTORE_SUMMARY="0 document(s) restored successfully. 0 document(s) failed to restore." run "$HOST_DIR/verify-backup"
+  [ "$status" -eq 1 ]
+  not_logged "put-metric-data"
 }

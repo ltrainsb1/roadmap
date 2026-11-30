@@ -22,6 +22,9 @@
 # SMOKE_SETUP_URL is a setup link from the bootstrap command (dist/cli/bootstrap.js); the file checks sign in with it,
 #   and fail without it. A link works once, so each run with SMOKE_WRITES=yes needs a new one.
 #   SMOKE_EMAIL (default you@example.com) is the address it was made for.
+# SMOKE_SECRETS_FILE, when set, is a file the script writes the values that must never appear in logs or traces, one
+#   per line: the setup token, the sign-in email, the snapshot's link id, and the second person's email and invite
+#   token. deploy-smoke greps the OpenTelemetry collector's log for each line.
 set -uo pipefail
 
 base="${1:-https://localhost}"
@@ -141,6 +144,13 @@ totp_code() {
 [[ -n "${SMOKE_SETUP_URL:-}" ]] || fatal "SMOKE_WRITES=yes needs SMOKE_SETUP_URL: the file checks sign in with a setup link from the bootstrap command"
 setup_token=${SMOKE_SETUP_URL##*/}
 email=${SMOKE_EMAIL:-you@example.com}
+secrets_file=${SMOKE_SECRETS_FILE:-}
+record_secret() { # a value that must never reach logs or traces
+  [[ -z "$secrets_file" || -z "$1" ]] || printf '%s\n' "$1" >> "$secrets_file"
+}
+if [[ -n "$secrets_file" ]]; then : > "$secrets_file"; fi
+record_secret "$setup_token"
+record_secret "$email"
 password="smoke-$(openssl rand -hex 16)"
 
 res=$(api_json POST /api/auth/password-reset/confirm "{\"token\":\"$setup_token\",\"password\":\"$password\"}")
@@ -212,6 +222,7 @@ res=$(api_json POST "/api/roadmaps/$roadmap_id/snapshots" \
 snapshot_id=$(json_field "$(body_of "$res")" id)
 link_id=$(json_field "$(body_of "$res")" linkId)
 [[ "$(status_of "$res")" == 201 && -n "$snapshot_id" && -n "$link_id" ]] || fatal "create a snapshot (got $(status_of "$res"))"
+record_secret "$link_id"
 snap="/api/snapshots/$link_id"
 viewer="$work/viewer-cookies"
 # viewer METHOD PATH [curl args...]: as api, but as someone with no account: only the snapshot's own cookie.
@@ -315,10 +326,12 @@ outbox() {
 member_with_email() { printf '%s' "$1" | sed 's/},{/}\n{/g' | grep -F "\"email\":\"$2\""; }
 
 invitee="smoke-$(openssl rand -hex 6)@example.com"
+record_secret "$invitee"
 res=$(api_json POST "/api/roadmaps/$roadmap_id/invites" "{\"email\":\"$invitee\",\"role\":\"contributor\"}")
 [[ "$(status_of "$res")" == 201 ]] || fatal "invite a second person (got $(status_of "$res"))"
 invite_token=$(outbox api | grep -F "\"to\":\"$invitee\"" | grep -o '/invite/[A-Za-z0-9_-]*' | tail -n1 | sed 's|^/invite/||')
 [[ -n "$invite_token" ]] || fatal "the invite email is in the API's outbox"
+record_secret "$invite_token"
 echo "ok   the invite email is in the API's outbox"
 # A new account, with no cookies: the signed-in person's session must not be replaced by the new one.
 member_password="smoke-$(openssl rand -hex 16)"

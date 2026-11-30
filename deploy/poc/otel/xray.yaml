@@ -1,0 +1,32 @@
+# The collector's config on the server (the AWS override mounts this in place of debug.yaml): spans go to AWS X-Ray
+# with the instance role's credentials, which the metadata guard (host/imds-guard) lets this container fetch.
+extensions:
+  # The image's /healthcheck binary asks this (127.0.0.1:13133), and the Compose health check runs that binary.
+  health_check:
+    endpoint: 127.0.0.1:13133
+
+receivers:
+  otlp:
+    protocols:
+      # HTTP only: the apps' exporters use OTLP/HTTP (http://otel-collector:4318).
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  # First in the pipeline, so that a burst is refused before it is queued. The container's limit is 256m.
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 200
+  batch: {}
+
+exporters:
+  # No region is set: the exporter reads it from the instance metadata (AWS_REGION would also work).
+  awsxray: {}
+
+service:
+  extensions: [health_check]
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [awsxray]

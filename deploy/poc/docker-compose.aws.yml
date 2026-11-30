@@ -28,3 +28,8 @@ services:
   clamav:
     image: ${REGISTRY}/roadmap-poc-clamav:${RELEASE}
     pull_policy: always
+
+  # Traces go to X-Ray: this mount replaces the base file's debug.yaml at the same target.
+  otel-collector:
+    volumes:
+      - ./otel/xray.yaml:/etc/otelcol/config.yaml:ro

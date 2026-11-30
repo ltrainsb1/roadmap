@@ -202,6 +202,7 @@ jobs:
             echo "MINIO_ROOT_USER=smoke-$(openssl rand -hex 8)"
             echo "MINIO_ROOT_PASSWORD=$(openssl rand -hex 24)"
             echo "MINIO_KMS_SECRET_KEY=smoke-key:$(openssl rand -base64 32)"
+            echo "TRACE_SAMPLE_RATIO=1"
           } > deploy/poc/.env
           {
             echo "APP_ORIGIN=https://localhost"
@@ -229,6 +230,8 @@ jobs:
           } > deploy/poc/worker.env
       - name: Build the four images
         run: $COMPOSE build
+      - name: Pull the collector
+        run: $COMPOSE pull otel-collector
       - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: roadmap-api:poc
@@ -250,6 +253,15 @@ jobs:
       - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: roadmap-clamav:poc
+          severity: CRITICAL,HIGH
+          exit-code: 1
+          ignore-unfixed: true
+      - name: Read the collector's image from the Compose file
+        id: collector
+        run: echo "image=$($COMPOSE config --format json | jq -r '.services["otel-collector"].image')" >> "$GITHUB_OUTPUT"
+      - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ steps.collector.outputs.image }}
           severity: CRITICAL,HIGH
           exit-code: 1
           ignore-unfixed: true
@@ -297,7 +309,63 @@ jobs:
           # The email checks read the API's and the worker's outbox files through Compose, and wait for the
           # assignment email the worker sends.
           SMOKE_COMPOSE: ${{ env.COMPOSE }}
+          # The values the traces must not carry: the script writes them here.
+          SMOKE_SECRETS_FILE: ${{ runner.temp }}/smoke-secrets
         run: scripts/smoke.sh https://localhost
+      - name: "NFR observability: traces reach the collector, with no secrets"
+        # The collector's debug.yaml prints every span to its log. The sample ratio is 1 in this job, so the smoke
+        # test's requests and the worker's passes are all there (the batch is sent within a few seconds).
+        env:
+          SMOKE_SECRETS_FILE: ${{ runner.temp }}/smoke-secrets
+        run: |
+          set -euo pipefail
+          test -s "$SMOKE_SECRETS_FILE"
+          # An empty line would match every line of the log.
+          ! grep -qx '' "$SMOKE_SECRETS_FILE"
+          log="$RUNNER_TEMP/collector.log"
+          for _ in $(seq 1 15); do
+            $COMPOSE logs --no-color otel-collector > "$log"
+            if grep -qF 'roadmap-worker' "$log"; then break; fi
+            sleep 2
+          done
+          grep -F 'roadmap-api' "$log" > /dev/null
+          grep -F 'roadmap-worker' "$log" > /dev/null
+          grep -F 'GET /api/me' "$log" > /dev/null
+          echo "spans in the log: $(grep -cF 'Name  ' "$log" || true)"
+          if grep -F -f "$SMOKE_SECRETS_FILE" "$log"; then
+            echo "the collector's log holds a value that must not be in traces"
+            exit 1
+          fi
+          echo "traces from the API, the worker and a GET /api/me span arrived; none of the $(wc -l < "$SMOKE_SECRETS_FILE") secrets is in them"
+      - name: "NFR observability: only the API, worker and collector hold the fixed addresses"
+        # host/imds-guard lets four addresses reach the metadata service. Every other container is handed an address
+        # from the upper half (.128 and above) of default's and proxy_api's ranges, so none can take one of them.
+        run: |
+          set -euo pipefail
+          found=$(mktemp)
+          for id in $($COMPOSE ps -aq); do
+            docker inspect -f '{{index .Config.Labels "com.docker.compose.service"}} {{range $n, $v := .NetworkSettings.Networks}}{{$n}}={{$v.IPAddress}} {{end}}' "$id"
+          done | tee "$found"
+          allowed=$(mktemp)
+          printf '%s\n' \
+            'api roadmap-poc_default=10.254.253.10' \
+            'api roadmap-poc_proxy_api=10.254.254.10' \
+            'worker roadmap-poc_default=10.254.253.11' \
+            'otel-collector roadmap-poc_default=10.254.253.12' | sort > "$allowed"
+          # One "service network=address" line for every address on default or proxy_api below .128.
+          low=$(awk '{
+            for (i = 2; i <= NF; i++) {
+              split($i, pair, "=")
+              split(pair[2], octet, ".")
+              if (((pair[1] == "roadmap-poc_default" && pair[2] ~ /^10\.254\.253\./) ||
+                   (pair[1] == "roadmap-poc_proxy_api" && pair[2] ~ /^10\.254\.254\./)) && octet[4] < 128) print $1, $i
+            }
+          }' "$found" | sort)
+          echo "addresses below .128:"
+          echo "$low"
+          test "$low" = "$(cat "$allowed")"
+          # Caddy did get an address from the upper half of proxy_api, so the check saw the other containers too.
+          grep -Eq '^caddy .*roadmap-poc_proxy_api=10\.254\.254\.(12[89]|1[3-9][0-9]|2[0-9][0-9]) ' "$found"
       - name: Back up MongoDB, restore the backup into a second database, and compare
         # The host scripts against the real stack: backup-mongo dumps from the running mongo container and uploads to
         # the smoke MinIO; restore-mongo puts that backup into another database; users and projects must match.

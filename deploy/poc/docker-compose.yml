@@ -14,7 +14,9 @@
 #                       a PDF of more than 700 rows (MAX_PDF_SIZE): two of that size at once peaked at 785 MiB.
 #   caddy    no limit    22 MiB
 #   worker   256m        50 MiB (after the smoke script and its assignment email; notifications plan, Task 7)
-# About 2.5 GiB at once, and up to 4.5 GiB if ClamAV and Chromium both reach their limits: size the POC server at
+#   otel-collector 256m  133 MiB (cgroup memory.peak after the smoke run with every request traced, TRACE_SAMPLE_RATIO=1;
+#                        its own limiter refuses data at 200 MiB; hardening plan, Task 6)
+# About 2.6 GiB at once, and up to 4.5 GiB if ClamAV and Chromium both reach their limits: size the POC server at
 # 8 GB, not 4.
 
 name: roadmap-poc
@@ -117,7 +119,14 @@ services:
       PDF_TIMEOUT_MS: ${PDF_TIMEOUT_MS:-60000}
       # The API takes the client address from X-Forwarded-For only from a peer on proxy_api, which is Caddy alone.
       TRUSTED_PROXY_CIDR: ${PROXY_SUBNET:-10.254.254.0/24}
+      # Traces go to the collector; 5% of requests are kept unless TRACE_SAMPLE_RATIO says otherwise.
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      OTEL_TRACES_SAMPLER: parentbased_traceidratio
+      OTEL_TRACES_SAMPLER_ARG: ${TRACE_SAMPLE_RATIO:-0.05}
     depends_on:
+      # Started, not healthy: tracing never stops the site. The exporter drops spans while the collector is away.
+      otel-collector:
+        condition: service_started
       mongo:
         condition: service_healthy
       clamav:
@@ -127,11 +136,15 @@ services:
       pdf:
         condition: service_started
     networks:
-      - default
-      - proxy_api
+      # The fixed addresses below are the ones host/imds-guard lets reach the server's AWS credentials (see the
+      # networks section at the end of this file).
+      default:
+        ipv4_address: 10.254.253.10
+      proxy_api:
+        ipv4_address: 10.254.254.10
       # The PDF service reaches the API here, like any outside client but without Caddy's limits in front, and the
       # API sees it at its own address: it cannot choose the client address the API records.
-      - pdf_api
+      pdf_api:
     read_only: true
     tmpfs:
       - /tmp
@@ -162,11 +175,18 @@ services:
     command: ["node", "--import", "./dist/tracing.js", "dist/worker.js"]
     restart: unless-stopped
     env_file: ${WORKER_ENV_FILE:-worker.env}
+    environment:
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      OTEL_TRACES_SAMPLER: parentbased_traceidratio
+      OTEL_TRACES_SAMPLER_ARG: ${TRACE_SAMPLE_RATIO:-0.05}
     depends_on:
       mongo:
         condition: service_healthy
+      otel-collector:
+        condition: service_started
     networks:
-      - default
+      default:
+        ipv4_address: 10.254.253.11
     read_only: true
     # The heartbeat file (WORKER_HEARTBEAT_FILE, default /tmp/worker-heartbeat) and the file mailer's outbox.
     tmpfs:
@@ -212,6 +232,12 @@ services:
       # The deadline for one render. The largest PDF the API allows (MAX_PDF_SIZE, 700 rows) took about 1 s on the
       # devbox, so 45 s leaves a wide margin for a slower server.
       RENDER_TIMEOUT_MS: ${RENDER_TIMEOUT_MS:-45000}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      OTEL_TRACES_SAMPLER: parentbased_traceidratio
+      OTEL_TRACES_SAMPLER_ARG: ${TRACE_SAMPLE_RATIO:-0.05}
+    depends_on:
+      otel-collector:
+        condition: service_started
     networks:
       - pdf_api
       - pdf_render
@@ -248,6 +274,35 @@ services:
       retries: 6
       start_period: 20s
 
+  # Receives the apps' traces (OTLP/HTTP on 4318) and exports them: debug.yaml prints them to this container's log
+  # (CI, the plain file); the AWS override mounts xray.yaml, which sends them to X-Ray. It is on default (for its
+  # exports and for the API and worker) and pdf_api (for the PDF service, which has no other network it shares with
+  # it). No port is published. The image is the AWS distribution of the OpenTelemetry collector (v0.51.0).
+  otel-collector:
+    image: public.ecr.aws/aws-observability/aws-otel-collector:v0.51.0@sha256:955e240b27d7fd3c7995fd937db4b963975948eb553f656d8c37a564e5b5e07d
+    command: ["--config=/etc/otelcol/config.yaml"]
+    restart: unless-stopped
+    volumes:
+      - ./otel/debug.yaml:/etc/otelcol/config.yaml:ro
+    networks:
+      # The one fixed address besides the API's and the worker's that may reach the metadata service (X-Ray's
+      # credentials come from the instance role).
+      default:
+        ipv4_address: 10.254.253.12
+      pdf_api:
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    healthcheck:
+      # The image has no shell or curl, only this binary, which asks the health_check extension (127.0.0.1:13133).
+      test: ["CMD", "/healthcheck"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+
   caddy:
     build:
       context: ../..
@@ -280,14 +335,24 @@ services:
     security_opt:
       - no-new-privileges:true
 
+# The metadata guard (host/imds-guard) lets exactly these addresses reach the instance metadata service, and drops
+# every other container: the API (10.254.253.10 on default, 10.254.254.10 on proxy_api), the worker (10.254.253.11)
+# and the collector (10.254.253.12). Everything else is handed a dynamic address from the upper half of each range
+# (.128 to .255), so none of them can take a guarded one. A changed PROXY_SUBNET must keep .10 and the upper half free:
+# the guard and the ip_range below are literals for that reason, and so is the API's address on proxy_api.
 networks:
   default:
+    ipam:
+      config:
+        - subnet: 10.254.253.0/24
+          ip_range: 10.254.253.128/25
   # Only Caddy and the API, on a fixed range the API trusts as its proxy (PROXY_SUBNET in .env to change it). Not
   # internal: Caddy's published ports need a network with a way out.
   proxy_api:
     ipam:
       config:
         - subnet: ${PROXY_SUBNET:-10.254.254.0/24}
+          ip_range: 10.254.254.128/25
   # Only the API and the PDF service.
   pdf_api:
     internal: true

@@ -405,7 +405,7 @@ jobs:
               .catch((e) => { console.error("the API could not reach the metadata service: " + e.message); process.exit(1); });
           ' "$url"
           sudo deploy/poc/host/imds-guard
-          jumps=$(sudo iptables -S DOCKER-USER | grep -c -- '-d 169.254.169.254/32 -j ROADMAP-IMDS')
+          jumps=$(sudo iptables -S DOCKER-USER | grep -c -- '-d 169.254.169.254/32 -j ROADMAP-IMDS$')
           test "$jumps" = 1
       - name: Back up MongoDB, restore the backup into a second database, and compare
         # The host scripts against the real stack: backup-mongo dumps from the running mongo container and uploads to

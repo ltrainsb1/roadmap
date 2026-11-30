@@ -91,7 +91,10 @@ install -m 0644 "$here/env-map" "$here/aws-region" "$root/bin/"
 systemctl daemon-reload
 systemctl enable --now roadmap-backup.timer
 systemctl enable --now roadmap-patch.timer
-systemctl enable --now roadmap-imds-guard.service
+# A oneshot unit that is already active does nothing on "enable --now", so it is restarted: a release that changes the
+# allowed addresses or the script has its rules applied now, not at the next Docker restart.
+systemctl enable roadmap-imds-guard.service
+systemctl restart roadmap-imds-guard.service
 
 # Everything past the newest 5 (by modification time) goes, except the release just started and the one before it.
 # shellcheck disable=SC2012 # release names are plain (checked above), and the order is by modification time

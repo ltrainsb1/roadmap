@@ -1,12 +1,23 @@
 #!/usr/bin/env bash
-# A stateful fake iptables: remembers whether the chain and the DOCKER-USER jump exist.
+# A stateful fake iptables: remembers which chains exist and which chains DOCKER-USER jumps to.
+# STUB_IPTABLES_FAIL=1 fails every call; STUB_IPTABLES_FAIL_ON='<text>' fails the calls whose arguments contain it.
 echo "iptables $*" >> "$STUB_LOG"
+if [[ "${1:-}" == "-w" ]]; then shift; fi
 if [[ -n "${STUB_IPTABLES_FAIL:-}" ]]; then echo "iptables: stub failure" >&2; exit 4; fi
-args=" $* "
-case "$args" in
-  *" -N ROADMAP-IMDS "*) touch "$STUB_STATE/chain"; exit 0 ;;
-  *" -L ROADMAP-IMDS "*) [[ -f "$STUB_STATE/chain" ]]; exit ;;
-  *" -C DOCKER-USER "*) [[ -f "$STUB_STATE/jump" ]]; exit ;;
-  *" -I DOCKER-USER "*) touch "$STUB_STATE/jump"; exit 0 ;;
+if [[ -n "${STUB_IPTABLES_FAIL_ON:-}" && " $* " == *"$STUB_IPTABLES_FAIL_ON"* ]]; then echo "iptables: stub failure" >&2; exit 4; fi
+args=("$@")
+state="$STUB_STATE"
+case "${args[0]}" in
+  -N) touch "$state/chain_${args[1]}"; exit 0 ;;
+  -F) [[ -f "$state/chain_${args[1]}" ]]; exit ;;
+  -X) rm -f "$state/chain_${args[1]}"; exit 0 ;;
+  -E)
+    mv "$state/chain_${args[1]}" "$state/chain_${args[2]}"
+    if [[ -f "$state/jump_${args[1]}" ]]; then mv "$state/jump_${args[1]}" "$state/jump_${args[2]}"; fi
+    exit 0 ;;
+  -n) [[ -f "$state/chain_${args[2]}" ]]; exit ;;  # -n -L <chain>
+  -C) [[ -f "$state/jump_${args[${#args[@]}-1]}" ]]; exit ;;
+  -I) touch "$state/jump_${args[${#args[@]}-1]}"; exit 0 ;;
+  -D) [[ -f "$state/jump_${args[${#args[@]}-1]}" ]] && rm -f "$state/jump_${args[${#args[@]}-1]}"; exit ;;
 esac
 exit 0

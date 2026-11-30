@@ -3,22 +3,51 @@
 # role credentials). Docker forwards container traffic through the DOCKER-USER chain, so a jump there sends traffic for
 # 169.254.169.254 to ROADMAP-IMDS, which lets the four fixed addresses through and drops the rest. The addresses are the
 # literal ipv4_address values in docker-compose.yml. Safe to run again. Needs root. Takes no arguments.
+#
+# The rules are never open for a moment: a complete new chain is built on the side, DOCKER-USER is pointed at it before
+# the old jump goes, and only then is the old chain removed and the new one renamed. A failure part-way leaves the
+# previous rules in force.
 set -euo pipefail
 
 allowed=(10.254.253.10 10.254.254.10 10.254.253.11 10.254.253.12)
 
 chain=ROADMAP-IMDS
+fresh=ROADMAP-IMDS-NEW
 imds=169.254.169.254/32
 
-if ! iptables -n -L "$chain" > /dev/null 2>&1; then
-  iptables -N "$chain"
-fi
-iptables -F "$chain"
-for addr in "${allowed[@]}"; do
-  iptables -A "$chain" -s "$addr" -j RETURN
-done
-iptables -A "$chain" -j DROP
+ipt() { iptables -w "$@"; }
+have_chain() { ipt -n -L "$1" > /dev/null 2>&1; }
+has_jump() { ipt -C DOCKER-USER -d "$imds" -j "$1" 2> /dev/null; }
 
-if ! iptables -C DOCKER-USER -d "$imds" -j "$chain" 2> /dev/null; then
-  iptables -I DOCKER-USER 1 -d "$imds" -j "$chain"
+# The old jump and chain go. Nothing refers to the old chain once its jumps are gone.
+retire_old() {
+  while has_jump "$chain"; do
+    ipt -D DOCKER-USER -d "$imds" -j "$chain"
+  done
+  if have_chain "$chain"; then
+    ipt -F "$chain"
+    ipt -X "$chain"
+  fi
+}
+
+# An earlier run stopped after pointing DOCKER-USER at the new chain, which is complete: finish its job first.
+if has_jump "$fresh"; then
+  retire_old
+  ipt -E "$fresh" "$chain"
 fi
+
+# Build the new chain, which nothing refers to yet.
+if have_chain "$fresh"; then
+  ipt -F "$fresh"
+else
+  ipt -N "$fresh"
+fi
+for addr in "${allowed[@]}"; do
+  ipt -A "$fresh" -s "$addr" -j RETURN
+done
+ipt -A "$fresh" -j DROP
+
+# Switch over: the new jump goes in before the old one comes out.
+ipt -I DOCKER-USER 1 -d "$imds" -j "$fresh"
+retire_old
+ipt -E "$fresh" "$chain"

@@ -228,8 +228,8 @@ test('FR-1.7: filters apply and archived cards appear only with Show archived', 
   const archived = card(page, 'Hire');
   await expect(archived.getByText('Archived', { exact: true })).toBeVisible();
   await expect(archived.getByRole('button', { name: /^Status of Hire/ })).toHaveCount(0);
-  await expect(archived.locator('.pill')).toBeVisible();
-  await expect(archived.locator('.pill')).toHaveText('Not started');
+  await expect(archived.locator('.status-label')).toBeVisible();
+  await expect(archived.locator('.status-label')).toHaveText('Not started');
 });
 
 test('FR-1.7: Review focus 4: a Contributor who is not assigned sees status as text and no Archive or Delete', async ({ browser, call, roadmap }) => {
@@ -237,7 +237,7 @@ test('FR-1.7: Review focus 4: a Contributor who is not assigned sees status as t
   const guest = await joinByApi(browser, call, roadmap.id, 'contributor', 'viewer');
   const page = guest.page;
   await openBoard(page, roadmap.id);
-  const pill = card(page, 'Hire').locator('.pill');
+  const pill = card(page, 'Hire').locator('.status-label');
   await expect(pill).toBeVisible();
   await expect(pill).toHaveText('Not started');
   await expect(card(page, 'Hire').getByRole('button', { name: /^Status of Hire/ })).toHaveCount(0);
@@ -266,7 +266,7 @@ test('FR-1.9: at 375 px the columns scroll sideways inside the board and the pag
   expect(second.x + second.width).toBeGreaterThan(375);
 
   // The status stays on the card as text at this width.
-  await expect(card(page, 'Hire').locator('.pill')).toBeVisible();
+  await expect(card(page, 'Hire').locator('.status-label')).toBeVisible();
 });
 
 test('FR-1.7: a card menu opens right by its button and inside the window', async ({ page, call, roadmap }) => {

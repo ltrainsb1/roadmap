@@ -213,7 +213,7 @@ test('FR-1.7: a Contributor who is not assigned sees plain status text and no Ar
   await page.setViewportSize({ width: 1280, height: 800 });
   await openTimeline(page, roadmap.id);
   // The visible read-only pill, not the status text kept for screen readers below 600 px.
-  const pill = row(page, 'Hire').locator('.pill');
+  const pill = row(page, 'Hire').locator('.status-label');
   await expect(pill).toBeVisible();
   await expect(pill).toHaveText('Not started');
   await expect(row(page, 'Hire').getByRole('button', { name: /^Status of Hire/ })).toHaveCount(0);

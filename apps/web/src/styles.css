@@ -12,6 +12,16 @@
   --error-bg: #fdecec;
   --error-text: #7f1d1d;
   --focus: #1d4ed8;
+  /* The header: dark navy with white text, on every screen. */
+  --header-bg: #1b2a47;
+  --header-text: #ffffff;
+  --header-focus: #ffffff;
+  /* One colour per status: the Timeline's bars, the squares beside each status name. */
+  --status-not-started: #6b7280;
+  --status-in-progress: var(--primary);
+  --status-blocked: var(--danger);
+  --status-done: #15803d;
+  --status-cancelled: #9ca3af;
   --gutter: 16px;
   --control-height: 44px;
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
@@ -1193,7 +1203,8 @@ select {
   }
   /* The status pill and the Actions menu are in the panel and the List; the status is said as text instead. */
   .timeline .name-cell .menu,
-  .timeline .name-cell .pill {
+  .timeline .name-cell .pill,
+  .timeline .name-cell .status-label {
     display: none;
   }
   .timeline .name-cell .narrow-status {
@@ -1268,19 +1279,19 @@ select {
   border-radius: 2px;
 }
 .bar.status-not_started {
-  background: #6b7280;
+  background: var(--status-not-started);
 }
 .bar.status-in_progress {
-  background: var(--primary);
+  background: var(--status-in-progress);
 }
 .bar.status-blocked {
-  background: var(--danger);
+  background: var(--status-blocked);
 }
 .bar.status-done {
-  background: #15803d;
+  background: var(--status-done);
 }
 .bar.status-cancelled {
-  background: repeating-linear-gradient(135deg, #6b7280 0 4px, #d1d5db 4px 8px);
+  background: repeating-linear-gradient(135deg, var(--status-not-started) 0 4px, #d1d5db 4px 8px);
 }
 /* Lighter, but every status keeps 3:1 against the white row: grey 3.28, blue 4.44, red 4.69, green 3.51. */
 .timeline tr.context .bar {
@@ -2051,7 +2062,7 @@ a.btn {
 }
 
 /*
- * The List: projects stand apart from their sub-items, each status has its own colour, and rows stay one line.
+ * The List: projects stand apart from their sub-items, and rows stay one line.
  * Scoped to the List, so the Timeline, the Board, the item panel and snapshots keep their own look.
  */
 .tree.project-list tr.depth-1 {
@@ -2070,30 +2081,6 @@ a.btn {
 .tree.project-list tr.selected {
   background: color-mix(in srgb, var(--primary) 10%, var(--bg));
 }
-.tree.project-list .status-cell .pill {
-  font-weight: 500;
-}
-.tree.project-list .status-not_started .pill,
-.tree.project-list .status-cancelled .pill {
-  color: var(--muted);
-  background: var(--bg);
-  border-color: #d5d9e0;
-}
-.tree.project-list .status-in_progress .pill {
-  color: var(--primary);
-  background: color-mix(in srgb, var(--primary) 12%, var(--bg));
-  border-color: transparent;
-}
-.tree.project-list .status-blocked .pill {
-  color: var(--error-text);
-  background: var(--error-bg);
-  border-color: transparent;
-}
-.tree.project-list .status-done .pill {
-  color: var(--success-text);
-  background: var(--success-bg);
-  border-color: transparent;
-}
 /* One line per row where the List has the room: a wide screen, with no item panel beside it. */
 @media (min-width: 1000px) {
   .projects-layout:not(.has-panel) .tree.project-list .dates-cell {
@@ -2106,4 +2093,61 @@ a.btn {
     white-space: nowrap;
     text-overflow: ellipsis;
   }
+}
+
+/* The header is dark navy on every screen; its text, links and focus ring are white. */
+.site-header {
+  color: var(--header-text);
+  background: var(--header-bg);
+  border-bottom-color: var(--header-bg);
+}
+.site-header .brand,
+.site-header .text-link,
+.site-header .btn-link,
+.site-header .roadmap-picker label {
+  color: var(--header-text);
+}
+.site-header :focus-visible {
+  outline-color: var(--header-focus);
+}
+.site-header .header-error {
+  color: var(--header-text);
+}
+
+/* A status is a colour square and its name. */
+.status-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+.status-square {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+}
+.status-square.status-not_started {
+  background: var(--status-not-started);
+}
+.status-square.status-in_progress {
+  background: var(--status-in-progress);
+}
+.status-square.status-blocked {
+  background: var(--status-blocked);
+}
+.status-square.status-done {
+  background: var(--status-done);
+}
+.status-square.status-cancelled {
+  background: var(--status-cancelled);
+}
+/* The status menu's button keeps a visible edge on hover, so it still reads as something to press. */
+.pill-button {
+  padding-inline: 6px;
+  margin-inline-start: -6px;
+  border-radius: 6px;
+}
+.pill-button:hover {
+  background: var(--surface);
 }

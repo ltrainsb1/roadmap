@@ -35,7 +35,7 @@ export function Layout({ children, width = 'narrow', signedIn = false, headerExt
       <header className="site-header">
         <div className="header-row">
           <Link to="/" className="brand">
-            Roadmap
+            Waypoint
           </Link>
           {headerExtra}
           {signedIn && (

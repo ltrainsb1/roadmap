@@ -70,7 +70,7 @@ test('FR-3.2: a stakeholder opens the link, enters the password and reads the li
   await expect(field(page, 'Password')).toHaveAttribute('autocomplete', 'current-password');
   // Nothing about the roadmap before the password, and no app header.
   await expect(page.getByText(roadmap.name)).toHaveCount(0);
-  await expect(page.getByRole('link', { name: 'Roadmap' })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Waypoint' })).toHaveCount(0);
   await expectNoA11yViolations(page);
   await expectNoSidewaysScroll(page);
 

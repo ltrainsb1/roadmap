@@ -59,7 +59,10 @@ export function RoadmapLayout() {
   const section = view ?? rawSection;
   const picker = (
     <div className="roadmap-picker">
-      <label htmlFor="roadmap-picker">Roadmap</label>
+      {/* Hidden on screen, where the selected name says which roadmap this is; screen readers still hear the label. */}
+      <label htmlFor="roadmap-picker" className="sr-only">
+        Roadmap
+      </label>
       <select
         id="roadmap-picker"
         value={roadmapId}

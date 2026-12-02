@@ -30,7 +30,7 @@ test('FR-3.3: the header shows the roadmap name and "As of 12 Mar 2026", and the
   expect(within(tabs).getByRole('link', { name: 'List' }).getAttribute('aria-current')).toBe('page');
   expect(within(tabs).getByRole('link', { name: 'Timeline' }).getAttribute('href')).toBe(`/s/${LINK}/timeline`);
   // No app header: no brand link, no account navigation.
-  expect(screen.queryByRole('link', { name: 'Roadmap' })).toBeNull();
+  expect(screen.queryByRole('link', { name: 'Waypoint' })).toBeNull();
   expect(screen.queryByRole('navigation', { name: 'Account' })).toBeNull();
   unmount();
   expect(document.title).toBe(startTitle);

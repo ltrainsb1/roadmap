@@ -2151,3 +2151,74 @@ a.btn {
 .pill-button:hover {
   background: var(--surface);
 }
+
+/*
+ * Titles wrap between words, never inside one, so a name column is never narrower than its longest word.
+ * The cells around them keep `overflow-wrap: anywhere` for long links and tags.
+ */
+.tree .item-title,
+.timeline .item-title {
+  overflow-wrap: break-word;
+}
+/* On wide screens the Timeline's name column has room for a title beside its status and Actions menu. */
+@media (min-width: 900px) {
+  .timeline .name-col,
+  .timeline .name-cell {
+    width: 420px;
+    min-width: 420px;
+    max-width: 420px;
+  }
+}
+@media (max-width: 599px) {
+  /* On a phone, a sub-item still starts under its parent's title, not to the left of it. */
+  .tree.project-list .chevron-space,
+  .timeline .chevron-space {
+    display: block;
+  }
+  /* A two-word status may take two lines, so the List fits the screen without scrolling sideways. */
+  .tree.project-list .status-label {
+    white-space: normal;
+    overflow-wrap: normal;
+  }
+  /* Tighter steps and gaps on a phone, so four levels still fit a 360 px screen. */
+  .tree.project-list th,
+  .tree.project-list td {
+    padding-right: 8px;
+  }
+  .tree.project-list .depth-2 .name {
+    padding-inline-start: 12px;
+  }
+  .tree.project-list .depth-3 .name {
+    padding-inline-start: 24px;
+  }
+  .tree.project-list .depth-4 .name {
+    padding-inline-start: 36px;
+  }
+  /* The chevron keeps its full height but narrows to 32 px, still above the minimum target size. */
+  .tree.project-list .name > .icon-btn,
+  .tree.project-list .chevron-space {
+    width: 32px;
+  }
+  /* Inline, so "In progress" and "Not started" can wrap after their first word. */
+  .tree.project-list .status-label {
+    display: inline;
+  }
+  .tree.project-list .status-square {
+    display: inline-block;
+    margin-inline-end: 6px;
+    vertical-align: -1px;
+  }
+  .tree.project-list .row-actions .icon-btn {
+    width: 40px;
+  }
+  .tree.project-list .pill-button {
+    text-align: start;
+  }
+  /* Room for a title beside the indent and the chevron. */
+  .timeline .name-col,
+  .timeline .name-cell {
+    width: 184px;
+    min-width: 184px;
+    max-width: 184px;
+  }
+}

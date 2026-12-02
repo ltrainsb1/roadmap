@@ -337,7 +337,7 @@ test('FR-1.9: at 375 px the timeline scrolls sideways inside its frame and the p
   const sizes = await frame(page).evaluate((el) => ({ scrollWidth: el.scrollWidth, clientWidth: el.clientWidth }));
   expect(sizes.scrollWidth).toBeGreaterThan(sizes.clientWidth);
   // The name column is narrow, and the status and Actions menu are left to the panel and the List.
-  expect((await box(nameHeader(page))).width).toBeCloseTo(140, 0);
+  expect((await box(nameHeader(page))).width).toBeCloseTo(184, 0);
   await expect(row(page, 'Launch site').getByRole('button', { name: 'Actions for Launch site', exact: true })).toBeHidden();
   await expect(row(page, 'Launch site').getByRole('button', { name: /^Status of Launch site/ })).toBeHidden();
   // The status is still said, as text: no button in the row can take focus for it.

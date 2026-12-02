@@ -2162,8 +2162,8 @@ a.btn {
 }
 /* On wide screens the Timeline's name column has room for a title beside its status and Actions menu. */
 @media (min-width: 900px) {
-  .timeline .name-col,
-  .timeline .name-cell {
+  .timeline:not(.print-timeline) .name-col,
+  .timeline:not(.print-timeline) .name-cell {
     width: 420px;
     min-width: 420px;
     max-width: 420px;
@@ -2215,8 +2215,8 @@ a.btn {
     text-align: start;
   }
   /* Room for a title beside the indent and the chevron. */
-  .timeline .name-col,
-  .timeline .name-cell {
+  .timeline:not(.print-timeline) .name-col,
+  .timeline:not(.print-timeline) .name-cell {
     width: 184px;
     min-width: 184px;
     max-width: 184px;

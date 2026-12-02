@@ -2049,3 +2049,61 @@ a.btn {
   padding-top: 0;
   border-top: none;
 }
+
+/*
+ * The List: projects stand apart from their sub-items, each status has its own colour, and rows stay one line.
+ * Scoped to the List, so the Timeline, the Board, the item panel and snapshots keep their own look.
+ */
+.tree.project-list tr.depth-1 {
+  background: var(--surface);
+}
+.tree.project-list .item-title {
+  font-weight: normal;
+  text-decoration: none;
+}
+.tree.project-list .item-title:hover {
+  text-decoration: underline;
+}
+.tree.project-list tr.depth-1:not(.context) .item-title {
+  font-weight: 600;
+}
+.tree.project-list tr.selected {
+  background: color-mix(in srgb, var(--primary) 10%, var(--bg));
+}
+.tree.project-list .status-cell .pill {
+  font-weight: 500;
+}
+.tree.project-list .status-not_started .pill,
+.tree.project-list .status-cancelled .pill {
+  color: var(--muted);
+  background: var(--bg);
+  border-color: #d5d9e0;
+}
+.tree.project-list .status-in_progress .pill {
+  color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 12%, var(--bg));
+  border-color: transparent;
+}
+.tree.project-list .status-blocked .pill {
+  color: var(--error-text);
+  background: var(--error-bg);
+  border-color: transparent;
+}
+.tree.project-list .status-done .pill {
+  color: var(--success-text);
+  background: var(--success-bg);
+  border-color: transparent;
+}
+/* One line per row where the List has the room: a wide screen, with no item panel beside it. */
+@media (min-width: 1000px) {
+  .projects-layout:not(.has-panel) .tree.project-list .dates-cell {
+    white-space: nowrap;
+  }
+  .projects-layout:not(.has-panel) .tree.project-list .assignee-names {
+    display: block;
+    max-width: 9rem;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+}

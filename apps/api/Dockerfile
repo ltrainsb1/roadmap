@@ -19,6 +19,8 @@ RUN pnpm --filter @roadmap/api deploy --prod /out
 
 FROM node:24-alpine
 ENV NODE_ENV=production
+# Take Alpine's security fixes that came out after the base image was built (the image scan only fails on fixed CVEs).
+RUN apk upgrade --no-cache
 # The image only runs node: drop npm, npx and corepack, whose bundled packages carry their own CVEs.
 RUN rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /opt/yarn*
 WORKDIR /app

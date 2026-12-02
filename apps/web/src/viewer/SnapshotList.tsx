@@ -1,7 +1,8 @@
 import { buildTree, formatDates, type SnapshotContent, type SnapshotItem, type TreeNode } from '@roadmap/shared';
 import { Fragment, useMemo, useState, type ReactNode } from 'react';
 import { Chevron } from '../projects/itemParts.tsx';
-import { levelName, statusName } from '../projects/names.ts';
+import { levelName } from '../projects/names.ts';
+import { StatusLabel } from '../projects/StatusMenu.tsx';
 import { hasDetails, SnapshotItemDetails } from './SnapshotItemDetails.tsx';
 
 /** Adds `id` to the set if it is not there, takes it out if it is. */
@@ -76,7 +77,9 @@ export function SnapshotList({ linkId, content, branches }: { linkId: string; co
               )}
             </div>
           </th>
-          <td data-label="Status">{statusName(item.status)}</td>
+          <td data-label="Status">
+            <StatusLabel status={item.status} />
+          </td>
           <td data-label="Dates">{formatDates(item.startDate, item.endDate)}</td>
           <td data-label="Priority">{priorityText(position, item.priorityLabel)}</td>
           {withNames && <td data-label="Assigned to">{names.length > 0 ? names.join(', ') : 'Unassigned'}</td>}

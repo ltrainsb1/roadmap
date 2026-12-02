@@ -17,6 +17,8 @@ FROM caddy:2-builder AS caddy
 RUN xcaddy build --with github.com/mholt/caddy-ratelimit --replace golang.org/x/net=golang.org/x/net@v0.62.0
 
 FROM caddy:2-alpine
+# Take Alpine's security fixes that came out after the base image was built (the image scan only fails on fixed CVEs).
+RUN apk upgrade --no-cache
 COPY --from=caddy /usr/bin/caddy /usr/bin/caddy
 COPY deploy/poc/Caddyfile /etc/caddy/Caddyfile
 COPY --from=web /repo/apps/web/dist /srv/web

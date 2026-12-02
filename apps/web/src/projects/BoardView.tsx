@@ -19,6 +19,7 @@ import { MouseAndPenSensor } from './dragSensors.ts';
 import { hasNarrowing, type ViewOptions } from './filters.ts';
 import { dragHandleIcon, titleLinkId } from './itemParts.tsx';
 import { itemCount, levelPlural, statusName, warningText } from './names.ts';
+import { StatusLabel } from './StatusMenu.tsx';
 import { statusButtonId } from './StatusMenu.tsx';
 import type { ItemActions } from './useItemActions.tsx';
 import { isAssigned } from './useProjects.ts';
@@ -105,7 +106,7 @@ function Column({ status, count, children }: { status: ProjectStatus; count: num
   return (
     <section ref={setNodeRef} className={isOver ? 'board-column over' : 'board-column'} aria-label={`${name}, ${itemCount(count)}`}>
       <h2 className="column-heading">
-        {name}
+        <StatusLabel status={status} />
         <span className="sr-only">, </span>
         <span className="column-count">{itemCount(count)}</span>
       </h2>

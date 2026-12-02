@@ -4,6 +4,7 @@ import { useSearchParams } from 'react-router-dom';
 import { DEFAULT_OPTIONS, viewOptionsFromSearch } from '../projects/filters.ts';
 import { Chevron } from '../projects/itemParts.tsx';
 import { levelName, statusName, ZOOM_NAMES } from '../projects/names.ts';
+import { StatusLabel } from '../projects/StatusMenu.tsx';
 import { TimelineAxis } from '../projects/TimelineAxis.tsx';
 import { Track } from '../projects/timelineParts.tsx';
 import { SelectField } from '../ui/SelectField.tsx';
@@ -68,7 +69,7 @@ export function SnapshotTimeline({ content, branches }: { content: SnapshotConte
               <span className="item-title">{item.title}</span>
               {/* Below 600 px the pill is hidden and this says the status; from 600 px the pill says it. */}
               <span className="narrow-status">{statusName(item.status)}</span>
-              <span className="pill">{statusName(item.status)}</span>
+              <StatusLabel status={item.status} />
             </div>
           </th>
           <td className="track-cell">

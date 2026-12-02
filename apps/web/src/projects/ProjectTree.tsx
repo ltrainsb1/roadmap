@@ -275,15 +275,20 @@ export function ProjectTree(props: TreeProps) {
             context={context}
             warnings={warnings}
           />
-          <td className="status-cell">
+          <td className={`status-cell status-${item.status}`}>
             <StatusMenu
               item={item}
               editable={!item.archived && can({ role, action: 'project.edit', ctx: { isAssigned: isAssigned(item, myId, byId) } })}
               onChange={(status) => onChangeStatus(item, status)}
             />
           </td>
-          <td className="wide-cell">{names.length > 0 ? names.join(', ') : 'Unassigned'}</td>
-          <td className="wide-cell">{formatDates(item.startDate, item.endDate)}</td>
+          <td className="wide-cell">
+            {/* One line per row: a long list of names is cut short, and the whole list shows on hover. */}
+            <span className="assignee-names" title={names.length > 1 ? names.join(', ') : undefined}>
+              {names.length > 0 ? names.join(', ') : 'Unassigned'}
+            </span>
+          </td>
+          <td className="wide-cell dates-cell">{formatDates(item.startDate, item.endDate)}</td>
           <td className="wide-cell">{item.priorityLabel ? `${position} · ${item.priorityLabel}` : position}</td>
           <td className="actions-cell">
             <div className="row-actions">
@@ -301,7 +306,7 @@ export function ProjectTree(props: TreeProps) {
   };
 
   return (
-    <table className="tree" aria-label="Projects">
+    <table className="tree project-list" aria-label="Projects">
       <thead>
         <tr>
           <th scope="col">Name</th>

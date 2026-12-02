@@ -47,13 +47,19 @@ The values in `terraform.tfvars`:
 | `domain` | The host name the app is served on. |
 | `hosted_zone_id` | The Route 53 hosted zone that holds the domain. |
 | `alert_email` | Where alarm emails go (see "Alarms" under "Keep it running"). Use an address you read every day. |
-| `github_repository` | Optional. Only if the repository is not `ltrainsb1/roadmap`. |
+| `github_repository` | Optional. Only if the repository is not `ltrainsb1/roadmap`. It is the repository as GitHub names it in the OIDC subject (see below). |
 | `region` | Optional. Defaults to `us-east-1`. |
 | `create_dmarc` | Optional. Defaults to `true`. |
 
 After the apply, AWS sends a "Subscription Confirmation" email to `alert_email`. Click "Confirm subscription" in it. Until you do, no alarm email arrives. If `region` is not `us-east-1`, you get a second confirmation email, for the topic that carries the site-down alarm (Route 53 reports only in us-east-1). Click both.
 
-If this repository lives under a different GitHub name than `ltrainsb1/roadmap`, add a line `github_repository = "<owner>/<name>"`. Only that repository can deploy.
+If this repository lives under a different GitHub name than `ltrainsb1/roadmap`, set `github_repository` to the repository as GitHub names it in the deploy token's subject. Only that repository can deploy. Read it with:
+
+```bash
+gh api repos/<owner>/<name>/actions/oidc/customization/sub
+```
+
+If `use_immutable_subject` is `true`, use `sub_claim_prefix` without its leading `repo:`, for example `owner@123/name@456`. Otherwise use `<owner>/<name>`. The default is `ltrainsb1@12500159/roadmap@1463556004`, because this repository sends immutable subjects. With the wrong form, the deploy fails at "configure-aws-credentials" with `Not authorized to perform sts:AssumeRoleWithWebIdentity`.
 
 Then start Terraform and build everything. Read the plan before you type `yes`.
 

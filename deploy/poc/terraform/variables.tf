@@ -15,9 +15,9 @@ variable "hosted_zone_id" {
 }
 
 variable "github_repository" {
-  description = "The GitHub repository allowed to deploy, as owner/name."
+  description = "The GitHub repository allowed to deploy, as it appears in the OIDC subject: owner/name, or owner@<owner id>/name@<repository id> when GitHub sends immutable subjects (sub_claim_prefix in repos/<owner>/<name>/actions/oidc/customization/sub)."
   type        = string
-  default     = "ltrainsb1/roadmap"
+  default     = "ltrainsb1@12500159/roadmap@1463556004"
 }
 
 variable "create_dmarc" {

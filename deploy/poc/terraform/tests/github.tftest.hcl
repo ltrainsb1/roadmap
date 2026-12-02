@@ -106,7 +106,7 @@ run "NFR_OIDC_the_deploy_role_trusts_only_the_poc_environment_of_the_repository"
       jsondecode(aws_iam_role.deploy.assume_role_policy).Statement[0].Condition == {
         StringEquals = {
           "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
-          "token.actions.githubusercontent.com:sub" = "repo:ltrainsb1/roadmap:environment:poc"
+          "token.actions.githubusercontent.com:sub" = "repo:ltrainsb1@12500159/roadmap@1463556004:environment:poc"
         }
       }
     )

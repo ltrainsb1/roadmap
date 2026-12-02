@@ -5,7 +5,8 @@ resource "aws_iam_openid_connect_provider" "github" {
   client_id_list = ["sts.amazonaws.com"]
 }
 
-# Only the deploy workflow, running in the poc environment of this repository, can assume this role.
+# Only the deploy workflow, running in the poc environment of this repository, can assume this role. The repository
+# sends immutable OIDC subjects (owner and repository ids), so a repository that later takes over the name can't.
 resource "aws_iam_role" "deploy" {
   name = "roadmap-poc-deploy"
 

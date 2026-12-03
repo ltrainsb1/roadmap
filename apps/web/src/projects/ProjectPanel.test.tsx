@@ -37,14 +37,14 @@ const item = (over: Partial<Project> = {}): Project => ({
   ...over,
 });
 
-function renderPanel(target: Project) {
+function renderPanel(target: Project, role: 'admin' | 'contributor' = 'contributor') {
   const onAddToCalendar = vi.fn();
   render(
     <QueryClientProvider client={new QueryClient()}>
       <MemoryRouter>
         <ProjectPanel
           roadmapId="r1"
-          role="contributor"
+          role={role}
           myId="me"
           item={target}
           byId={new Map([[target.id, target]])}
@@ -85,5 +85,25 @@ describe('ProjectPanel Add to calendar', () => {
     renderPanel(item({ status: 'cancelled', startDate: '2027-03-03', endDate: '2027-04-28' }));
     expect(screen.getByLabelText('End date')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Add to calendar' })).toBeNull();
+  });
+});
+
+describe('ProjectPanel add controls', () => {
+  test('each list keeps its add controls folded behind a button; pressing it shows them and focuses the first field', () => {
+    renderPanel(item(), 'admin');
+    expect(screen.queryByLabelText('Add a tag')).toBeNull();
+    expect(screen.queryByLabelText('Address')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Add a tag' }));
+    expect(document.activeElement).toBe(screen.getByLabelText('Add a tag'));
+    expect(screen.queryByRole('button', { name: 'Add a tag' })).toBeNull();
+    // The other lists stay folded.
+    expect(screen.getByRole('button', { name: 'Add a link' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Add a milestone' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Add an item this is blocked by' })).toBeTruthy();
+  });
+
+  test('a read-only panel offers no add buttons', () => {
+    renderPanel(item());
+    expect(screen.queryByRole('button', { name: 'Add a tag' })).toBeNull();
   });
 });

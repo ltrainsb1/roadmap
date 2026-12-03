@@ -267,6 +267,61 @@ export function ProjectPanel({ roadmapId, role, myId, item, byId, listPath, onCl
       )}
 
       <form ref={form} onSubmit={(e) => void submit(e)} noValidate>
+        {/* Where the item stands, read at a glance: one row per value, label beside it. */}
+        <div className="panel-props">
+          <SelectField
+            id={id('status')}
+            label="Status"
+            value={values.status}
+            disabled={!editable}
+            onChange={(e) => change({ status: e.target.value as ProjectStatus })}
+          >
+            {PROJECT_STATUSES.map((s) => (
+              <option key={s} value={s}>
+                {statusName(s)}
+              </option>
+            ))}
+          </SelectField>
+          <Field
+            id={id('start')}
+            label="Start date"
+            type="date"
+            value={values.startDate}
+            readOnly={!editable}
+            onChange={(e) => change({ startDate: e.target.value })}
+          />
+          <Field
+            id={id('end')}
+            label="End date"
+            type="date"
+            value={values.endDate}
+            readOnly={!editable}
+            error={fieldErrors.endDate}
+            onChange={(e) => change({ endDate: e.target.value })}
+          />
+          {/* From the saved item, which is what the server's file holds. */}
+          {hasCalendarDates(item) && (
+            <p className="panel-calendar">
+              <Button variant="link" onClick={() => onAddToCalendar(item)}>
+                Add to calendar
+              </Button>
+            </p>
+          )}
+          <SelectField
+            id={id('label')}
+            label="Priority label"
+            value={item.priorityLabel ?? ''}
+            disabled={!canSetPriority}
+            onChange={(e) => onSetPriorityLabel(item.id, (e.target.value || null) as PriorityLabel | null)}
+          >
+            <option value="">None</option>
+            {PRIORITY_LABELS.map((label) => (
+              <option key={label} value={label}>
+                {label}
+              </option>
+            ))}
+          </SelectField>
+        </div>
         <Field
           id={id('title')}
           label="Title"
@@ -287,58 +342,6 @@ export function ProjectPanel({ roadmapId, role, myId, item, byId, listPath, onCl
             onChange={(e) => change({ description: e.target.value })}
           />
         </div>
-        <SelectField
-          id={id('status')}
-          label="Status"
-          value={values.status}
-          disabled={!editable}
-          onChange={(e) => change({ status: e.target.value as ProjectStatus })}
-        >
-          {PROJECT_STATUSES.map((s) => (
-            <option key={s} value={s}>
-              {statusName(s)}
-            </option>
-          ))}
-        </SelectField>
-        <Field
-          id={id('start')}
-          label="Start date"
-          type="date"
-          value={values.startDate}
-          readOnly={!editable}
-          onChange={(e) => change({ startDate: e.target.value })}
-        />
-        <Field
-          id={id('end')}
-          label="End date"
-          type="date"
-          value={values.endDate}
-          readOnly={!editable}
-          error={fieldErrors.endDate}
-          onChange={(e) => change({ endDate: e.target.value })}
-        />
-        {/* From the saved item, which is what the server's file holds. */}
-        {hasCalendarDates(item) && (
-          <p className="panel-calendar">
-            <Button variant="link" onClick={() => onAddToCalendar(item)}>
-              Add to calendar
-            </Button>
-          </p>
-        )}
-        <SelectField
-          id={id('label')}
-          label="Priority label"
-          value={item.priorityLabel ?? ''}
-          disabled={!canSetPriority}
-          onChange={(e) => onSetPriorityLabel(item.id, (e.target.value || null) as PriorityLabel | null)}
-        >
-          <option value="">None</option>
-          {PRIORITY_LABELS.map((label) => (
-            <option key={label} value={label}>
-              {label}
-            </option>
-          ))}
-        </SelectField>
         <PanelLists
           idPrefix={`panel-${item.id}`}
           item={item}
@@ -350,6 +353,7 @@ export function ProjectPanel({ roadmapId, role, myId, item, byId, listPath, onCl
           canAssign={canAssign}
           onToggleAssignee={(userId, assigned) => onToggleAssignee(item.id, userId, assigned)}
         />
+        {/* Stays in view while the form scrolls, and ends where the form does: Files and Notes save on their own. */}
         <div className="panel-actions">
           {editable && (
             <Button type="submit" variant="primary">
@@ -357,9 +361,9 @@ export function ProjectPanel({ roadmapId, role, myId, item, byId, listPath, onCl
             </Button>
           )}
           <Button onClick={onClose}>Close</Button>
-        </div>
-        <div role="status" className="saved">
-          {saved ? 'Saved.' : ''}
+          <div role="status" className="saved">
+            {saved ? 'Saved.' : ''}
+          </div>
         </div>
       </form>
       <AttachmentsSection roadmapId={roadmapId} item={item} editable={editable} timeZone={timeZone} />

@@ -939,7 +939,44 @@ select {
 .panel-actions {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
+}
+/* In the item panel the actions stay in view while the form scrolls past, and stop where the form ends. */
+.project-panel > form > .panel-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  margin: 0 -16px;
+  padding: 12px 16px;
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+}
+.project-panel > form > .panel-actions .saved {
+  min-height: 0;
+  margin: 0 0 0 4px;
+}
+/* The item's status, dates and priority: one row each, the label beside its value. */
+.panel-props {
+  margin-bottom: 16px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+}
+.panel-props .field {
+  display: grid;
+  grid-template-columns: 7rem minmax(0, 1fr);
+  align-items: center;
+  column-gap: 8px;
+  margin-bottom: 8px;
+}
+.panel-props .field label {
+  margin-bottom: 0;
+}
+.panel-props .field > :not(label) {
+  grid-column: 2;
+}
+.panel-props .panel-calendar {
+  margin: -4px 0 8px calc(7rem + 8px);
 }
 .saved {
   min-height: 1.5em;
@@ -1003,6 +1040,22 @@ select {
   margin: 0 0 16px;
   padding: 0;
   border: none;
+}
+/* Each list in the item panel starts under a rule, as Files and Notes do. */
+.project-panel .panel-group {
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.project-panel .panel-group legend {
+  float: left;
+  width: 100%;
+  margin-bottom: 4px;
+}
+.project-panel .panel-group legend + * {
+  clear: left;
+}
+.add-toggle {
+  min-height: var(--control-height);
 }
 .panel-group legend {
   padding: 0;

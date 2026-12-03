@@ -639,6 +639,9 @@ test('FR-1.4: an Admin adds a tag, a link and a milestone, saves, and a reload s
   const itemId = await seedProject(call, id, 'Ship it');
   await page.goto(projectUrl(id, itemId));
   const panel = panelOf(page, 'Ship it');
+  // Each list's add controls are folded behind a button until asked for.
+  for (const name of ['Add a tag', 'Add a link', 'Add a milestone']) await panel.getByRole('button', { name, exact: true }).click();
+  await expect(panel.getByLabel('Add a tag', { exact: true })).toBeFocused();
 
   // The three validation messages.
   await panel.getByRole('button', { name: 'Add', exact: true }).click();
@@ -699,6 +702,7 @@ test('FR-1.4: an Admin marks an item blocked by another, and the select does not
   const other = await seedProject(call, id, 'Other item');
   await page.goto(projectUrl(id, middle));
   const panel = panelOf(page, 'Middle item');
+  await panel.getByRole('button', { name: 'Add an item this is blocked by', exact: true }).click();
   const select = panel.getByLabel('Add an item this is blocked by', { exact: true });
 
   await expect(select.locator('option')).toHaveCount(2);
@@ -718,6 +722,7 @@ test('FR-1.4: an Admin marks an item blocked by another, and the select does not
 
   // The other item cannot now be blocked by this one: that would be a cycle.
   await page.goto(projectUrl(id, other));
+  await panelOf(page, 'Other item').getByRole('button', { name: 'Add an item this is blocked by', exact: true }).click();
   const otherOptions = panelOf(page, 'Other item').getByLabel('Add an item this is blocked by', { exact: true }).locator('option');
   await expect(otherOptions.first()).toBeAttached();
   expect((await otherOptions.allInnerTexts()).map((t) => t.trim())).not.toContain('Middle item');
@@ -796,6 +801,7 @@ test('tags, links, milestones and blocked by count as unsaved edits and are aske
   const itemId = await seedProject(call, id, 'Alpha');
   await page.goto(projectUrl(id, itemId));
   const panel = panelOf(page, 'Alpha');
+  await panel.getByRole('button', { name: 'Add a tag', exact: true }).click();
   await panel.getByLabel('Add a tag', { exact: true }).fill('x');
   await panel.getByRole('button', { name: 'Add', exact: true }).click();
   await panel.getByRole('button', { name: 'Close', exact: true }).click();
@@ -814,6 +820,7 @@ test('FR-1.4: arrow keys on the "blocked by" select add nothing; "Add item" adds
   await seedProject(call, id, 'Second choice');
   await page.goto(projectUrl(id, itemId));
   const panel = panelOf(page, 'Target item');
+  await panel.getByRole('button', { name: 'Add an item this is blocked by', exact: true }).click();
   const select = panel.getByLabel('Add an item this is blocked by', { exact: true });
   const add = panel.getByRole('button', { name: 'Add item', exact: true });
 
@@ -845,6 +852,7 @@ test('the "blocked by" choices are indented by level with non-breaking spaces, w
   await seedProject(call, id, 'Deep item', mid);
   const lone = await seedProject(call, id, 'Lone item');
   await page.goto(projectUrl(id, lone));
+  await panelOf(page, 'Lone item').getByRole('button', { name: 'Add an item this is blocked by', exact: true }).click();
   const options = panelOf(page, 'Lone item').getByLabel('Add an item this is blocked by', { exact: true }).locator('option');
   await expect(options).toHaveCount(4);
   // The raw text, not trimmed: two non-breaking spaces a level.
@@ -857,6 +865,7 @@ test('removing a tag keeps focus in the tag list: the next remove button, else t
   const itemId = await seedProject(call, id, 'Alpha');
   await page.goto(projectUrl(id, itemId));
   const panel = panelOf(page, 'Alpha');
+  await panel.getByRole('button', { name: 'Add a tag', exact: true }).click();
   const tag = panel.getByLabel('Add a tag', { exact: true });
   for (const t of ['a', 'b', 'c']) {
     await tag.fill(t);

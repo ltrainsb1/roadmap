@@ -37,14 +37,10 @@ interface PanelListsProps {
   idPrefix: string;
   item: Project;
   byId: ReadonlyMap<string, Project>;
-  members: readonly MemberName[];
   values: ListValues;
   onChange: (patch: Partial<ListValues>) => void;
   /** Whether tags, links, milestones and blocked by can be changed. */
   editable: boolean;
-  /** Whether assignees can be changed; they save as soon as a box is ticked. */
-  canAssign: boolean;
-  onToggleAssignee: (userId: string, assigned: boolean) => void;
 }
 
 const REMOVE_ICON = (
@@ -96,8 +92,8 @@ function flatten(nodes: TreeNode[], out: Project[] = []): Project[] {
   return out;
 }
 
-/** Assignees, tags, links, milestones and "blocked by" for the open item. */
-export function PanelLists({ idPrefix, item, byId, members, values, onChange, editable, canAssign, onToggleAssignee }: PanelListsProps) {
+/** Tags, links, milestones and "blocked by" for the open item. */
+export function PanelLists({ idPrefix, item, byId, values, onChange, editable }: PanelListsProps) {
   const id = (name: string) => `${idPrefix}-${name}`;
   const [tag, setTag] = useState('');
   const [tagError, setTagError] = useState<string | undefined>();
@@ -191,28 +187,9 @@ export function PanelLists({ idPrefix, item, byId, members, values, onChange, ed
     if (count < LIMITS.blockedBy) blockerSelect.current?.focus();
   };
 
-  const assigned = item.assigneeIds.map((userId) => members.find((m) => m.userId === userId)?.name).filter((n): n is string => n !== undefined);
 
   return (
     <div ref={root}>
-      <Group legend="Assignees">
-        {canAssign ? (
-          members.map((m) => (
-            <div className="check" key={m.userId}>
-              <input
-                id={id(`assignee-${m.userId}`)}
-                type="checkbox"
-                checked={item.assigneeIds.includes(m.userId)}
-                onChange={(e) => onToggleAssignee(m.userId, e.target.checked)}
-              />
-              <label htmlFor={id(`assignee-${m.userId}`)}>{m.name}</label>
-            </div>
-          ))
-        ) : (
-          <p>{assigned.length > 0 ? assigned.join(', ') : 'Unassigned'}</p>
-        )}
-      </Group>
-
       <Group legend="Tags">
         {values.tags.length > 0 && (
           <ul className="entry-list">

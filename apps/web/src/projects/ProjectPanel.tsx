@@ -23,6 +23,7 @@ import { useFocusFirstError } from '../ui/useFocusFirstError.ts';
 import { hasCalendarDates } from './calendarFile.ts';
 import { isAssigned, useUpdateProject } from './useProjects.ts';
 import { levelName, statusName, warningText } from './names.ts';
+import { AssigneesField } from './AssigneesField.tsx';
 import { PanelLists, type ListValues, type MemberName } from './PanelLists.tsx';
 
 interface FormValues extends ListValues {
@@ -267,7 +268,7 @@ export function ProjectPanel({ roadmapId, role, myId, item, byId, listPath, onCl
       )}
 
       <form ref={form} onSubmit={(e) => void submit(e)} noValidate>
-        {/* Where the item stands, read at a glance: one row per value, label beside it. */}
+        {/* Where the item stands, read at a glance: status, assignees, dates and priority, one row each, label beside value. */}
         <div className="panel-props">
           <SelectField
             id={id('status')}
@@ -282,6 +283,13 @@ export function ProjectPanel({ roadmapId, role, myId, item, byId, listPath, onCl
               </option>
             ))}
           </SelectField>
+          <AssigneesField
+            idPrefix={`panel-${item.id}`}
+            assigneeIds={item.assigneeIds}
+            members={members}
+            canAssign={canAssign}
+            onToggle={(userId, assigned) => onToggleAssignee(item.id, userId, assigned)}
+          />
           <Field
             id={id('start')}
             label="Start date"
@@ -346,12 +354,9 @@ export function ProjectPanel({ roadmapId, role, myId, item, byId, listPath, onCl
           idPrefix={`panel-${item.id}`}
           item={item}
           byId={byId}
-          members={members}
           values={values}
           onChange={change}
           editable={editable}
-          canAssign={canAssign}
-          onToggleAssignee={(userId, assigned) => onToggleAssignee(item.id, userId, assigned)}
         />
         {/* Stays in view while the form scrolls, and ends where the form does: Files and Notes save on their own. */}
         <div className="panel-actions">

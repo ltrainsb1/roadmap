@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { apiAs, expectNoA11yViolations, openProject, projectRow, seedProject, useCspGuard } from './helpers.ts';
 import { expect, joinByApi, test } from './fixtures.ts';
 
@@ -6,6 +6,12 @@ useCspGuard();
 
 const panelOf = (page: Page, title: string) => page.getByRole('region', { name: title, exact: true });
 const projectUrl = (roadmapId: string, projectId: string) => `/r/${roadmapId}/projects/${projectId}`;
+
+/** The Assignees row lists names only; its member list opens with "Change assignees". */
+async function openAssignees(group: Locator): Promise<Locator> {
+  await group.getByRole('button', { name: 'Change assignees', exact: true }).click();
+  return group;
+}
 
 test('FR-1.4: an Admin opens an item, changes title, description, status and dates, saves, and the row and a reload show them', async ({ page, browser, call, roadmap }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -580,7 +586,8 @@ test('FR-1.6: an Admin assigns two members and the row lists both names', async 
   await page.goto(projectUrl(id, itemId));
 
   const panel = panelOf(page, 'Build it');
-  const group = panel.getByRole('group', { name: 'Assignees' });
+  const group = await openAssignees(panel.getByRole('group', { name: 'Assignees' }));
+  await expect(group.getByLabel('Search members', { exact: true })).toBeFocused();
   await expect(group.getByRole('checkbox')).toHaveCount(2);
   // The box ticks once the server has saved it.
   await group.getByLabel(owner.name, { exact: true }).click();
@@ -592,7 +599,7 @@ test('FR-1.6: an Admin assigns two members and the row lists both names', async 
   await expect(page.getByRole('alert')).toHaveCount(0);
 
   await page.reload();
-  const again = panelOf(page, 'Build it').getByRole('group', { name: 'Assignees' });
+  const again = await openAssignees(panelOf(page, 'Build it').getByRole('group', { name: 'Assignees' }));
   await expect(again.getByLabel(owner.name, { exact: true })).toBeChecked();
   await expect(again.getByLabel(second.user.name, { exact: true })).toBeChecked();
 
@@ -608,7 +615,7 @@ test("FR-1.6: ticking an assignee on a stale list shows the conflict message and
   const other = await joinByApi(browser, call, id, 'admin', 'carol');
   const itemId = await seedProject(call, id, 'Shared work');
   await page.goto(projectUrl(id, itemId));
-  const group = panelOf(page, 'Shared work').getByRole('group', { name: 'Assignees' });
+  const group = await openAssignees(panelOf(page, 'Shared work').getByRole('group', { name: 'Assignees' }));
   await expect(group.getByRole('checkbox')).toHaveCount(2);
 
   // A second session assigns Carol; this page has not refetched, so its list still shows nobody assigned.
@@ -627,7 +634,7 @@ test("FR-1.6: ticking an assignee on a stale list shows the conflict message and
   await expect(group.getByLabel(owner.name, { exact: true })).toBeChecked();
   await expect(page.getByRole('alert')).toHaveCount(0);
   await page.reload();
-  const again = panelOf(page, 'Shared work').getByRole('group', { name: 'Assignees' });
+  const again = await openAssignees(panelOf(page, 'Shared work').getByRole('group', { name: 'Assignees' }));
   await expect(again.getByLabel(owner.name, { exact: true })).toBeChecked();
   await expect(again.getByLabel(other.user.name, { exact: true })).toBeChecked();
   await other.context.close();
@@ -778,7 +785,7 @@ test('with unsaved text in the panel, changing assignees and the priority label 
   const panel = panelOf(page, 'Alpha');
   await panel.getByLabel('Title', { exact: true }).fill('Alpha, renamed');
 
-  await panel.getByRole('group', { name: 'Assignees' }).getByLabel(owner.name, { exact: true }).click();
+  await (await openAssignees(panel.getByRole('group', { name: 'Assignees' }))).getByLabel(owner.name, { exact: true }).click();
   await expect(projectRow(page, 'Alpha')).toContainText(owner.name);
   await panel.getByLabel('Priority label', { exact: true }).selectOption('P3');
   await expect(projectRow(page, 'Alpha')).toContainText('1 · P3');
@@ -791,7 +798,7 @@ test('with unsaved text in the panel, changing assignees and the priority label 
 
   await page.reload();
   const again = panelOf(page, 'Alpha, renamed');
-  await expect(again.getByRole('group', { name: 'Assignees' }).getByLabel(owner.name, { exact: true })).toBeChecked();
+  await expect(again.getByRole('group', { name: 'Assignees' })).toContainText(owner.name);
   await expect(again.getByLabel('Priority label', { exact: true })).toHaveValue('P3');
 });
 

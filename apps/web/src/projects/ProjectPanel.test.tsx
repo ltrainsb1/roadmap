@@ -37,7 +37,7 @@ const item = (over: Partial<Project> = {}): Project => ({
   ...over,
 });
 
-function renderPanel(target: Project, role: 'admin' | 'contributor' = 'contributor') {
+function renderPanel(target: Project, role: 'admin' | 'contributor' = 'contributor', onToggleAssignee = vi.fn()) {
   const onAddToCalendar = vi.fn();
   render(
     <QueryClientProvider client={new QueryClient()}>
@@ -51,9 +51,12 @@ function renderPanel(target: Project, role: 'admin' | 'contributor' = 'contribut
           listPath="/r/r1/projects"
           onClose={() => undefined}
           onReload={() => Promise.resolve(target)}
-          members={[]}
+          members={[
+            { userId: 'u1', name: 'Priya Shah', email: 'priya@example.com' },
+            { userId: 'u2', name: 'Marco Diaz', email: 'marco@example.com' },
+          ]}
           ownChange={undefined}
-          onToggleAssignee={() => undefined}
+          onToggleAssignee={onToggleAssignee}
           onSetPriorityLabel={() => undefined}
           onDirtyChange={() => undefined}
           onAddToCalendar={onAddToCalendar}
@@ -105,5 +108,35 @@ describe('ProjectPanel add controls', () => {
   test('a read-only panel offers no add buttons', () => {
     renderPanel(item());
     expect(screen.queryByRole('button', { name: 'Add a tag' })).toBeNull();
+  });
+});
+
+describe('ProjectPanel assignees', () => {
+  test('the row lists assignees by name; "Change" opens a searchable member list and Escape closes only the list', () => {
+    const onToggle = vi.fn();
+    renderPanel(item({ assigneeIds: ['u1'] }), 'admin', onToggle);
+    const group = screen.getByRole('group', { name: 'Assignees' });
+    expect(group.textContent).toContain('Priya Shah');
+    expect(screen.queryByRole('checkbox')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Change assignees' }));
+    const search = screen.getByLabelText('Search members');
+    expect(document.activeElement).toBe(search);
+    expect(screen.getAllByRole('checkbox')).toHaveLength(2);
+    fireEvent.change(search, { target: { value: 'marco' } });
+    expect(screen.getAllByRole('checkbox')).toHaveLength(1);
+    fireEvent.click(screen.getByLabelText('Marco Diaz'));
+    expect(onToggle).toHaveBeenCalledWith('p1', 'u2', true);
+
+    fireEvent.keyDown(search, { key: 'Escape' });
+    expect(screen.queryByLabelText('Search members')).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Launch site' })).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Change assignees' }));
+  });
+
+  test('without the right to assign, the row shows the names and no button', () => {
+    renderPanel(item());
+    expect(screen.getByRole('group', { name: 'Assignees' }).textContent).toContain('Unassigned');
+    expect(screen.queryByRole('button', { name: 'Change assignees' })).toBeNull();
   });
 });

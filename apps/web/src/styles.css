@@ -987,6 +987,22 @@ select {
   padding-top: 2px;
   font-weight: 600;
 }
+/* In the window, field labels step back so the values read first: smaller, regular weight, the muted text colour. */
+.project-dialog .panel-props .field label,
+.project-dialog .panel-props .prop-label,
+.project-dialog .panel-main form > .field > label {
+  color: var(--muted);
+  font-size: 0.875rem;
+  font-weight: 400;
+}
+/* The names' first line is as tall as a field, so the smaller label sits level with it whether or not Change wraps. */
+.project-dialog .panel-props .prop-label {
+  padding-top: 11px;
+}
+.project-dialog .assignee-pills {
+  align-items: center;
+  min-height: var(--control-height);
+}
 .prop-value {
   display: flex;
   flex-wrap: wrap;

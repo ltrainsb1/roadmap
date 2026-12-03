@@ -407,7 +407,7 @@ test('a background refetch does not wipe what is typed in the panel', async ({ p
   expect(stored.items.find((i) => i.id === itemId)).toMatchObject({ status: 'done', description: '' });
 });
 
-test('the arrows at the top of the window open the item before and after this one, in the order of the list', async ({ page, call, roadmap }) => {
+test('the arrows at the top of the window, and K and J, open the item before and after this one, in the order of the list', async ({ page, call, roadmap }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   const id = roadmap.id;
   const first = await seedProject(call, id, 'Alpha');
@@ -429,6 +429,18 @@ test('the arrows at the top of the window open the item before and after this on
   await page.getByRole('button', { name: 'Previous project', exact: true }).click();
   await expect(panelOf(page, 'Alpha child')).toBeVisible();
   await expectNoA11yViolations(page);
+
+  // K and J do the same from the window, but stay letters in a field.
+  await page.keyboard.press('k');
+  await expect(panelOf(page, 'Alpha').getByRole('heading', { name: 'Alpha', level: 2 })).toBeFocused();
+  await page.keyboard.press('j');
+  await expect(panelOf(page, 'Alpha child')).toBeVisible();
+  const title = panelOf(page, 'Alpha child').getByLabel('Title', { exact: true });
+  await title.press('End');
+  await title.press('j');
+  await expect(title).toHaveValue('Alpha childj');
+  await expect(page).toHaveURL(/\/projects\/[^/]+$/);
+  await expect(panelOf(page, 'Alpha child')).toBeVisible();
 });
 
 test('unsaved edits are not thrown away silently: Escape, Close, Back to projects and the Next arrow ask first', async ({ page, call, roadmap }) => {

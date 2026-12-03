@@ -14,6 +14,12 @@ const renderDialog = (nav: Parameters<typeof ProjectDialog>[0]['nav'], onClose =
     <ProjectDialog label="Alpha" nav={nav} onClose={onClose}>
       <section className="project-panel" aria-label="Alpha">
         <h2 tabIndex={-1}>Alpha</h2>
+        <label htmlFor="t">Title</label>
+        <input id="t" />
+        <button type="button">Save</button>
+        <dialog open aria-label="Discard your unsaved changes to Alpha?">
+          <button type="button">Keep editing</button>
+        </dialog>
       </section>
     </ProjectDialog>,
   );
@@ -39,8 +45,40 @@ describe('ProjectDialog', () => {
     const onClose = vi.fn();
     renderDialog(undefined, onClose);
     const cancel = new Event('cancel', { cancelable: true });
-    screen.getByRole('dialog').dispatchEvent(cancel);
+    screen.getByRole('dialog', { name: 'Alpha' }).dispatchEvent(cancel);
     expect(cancel.defaultPrevented).toBe(true);
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  test('K and J open the item before and after, and say so on the arrows', () => {
+    const onPrevious = vi.fn();
+    const onNext = vi.fn();
+    renderDialog({ position: 2, count: 3, onPrevious, onNext });
+    expect(screen.getByRole('button', { name: 'Previous project' }).getAttribute('aria-keyshortcuts')).toBe('K');
+    expect(screen.getByRole('button', { name: 'Next project' }).getAttribute('aria-keyshortcuts')).toBe('J');
+
+    fireEvent.keyDown(screen.getByRole('heading', { name: 'Alpha' }), { key: 'j' });
+    expect(onNext).toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Save' }), { key: 'k' });
+    expect(onPrevious).toHaveBeenCalledTimes(1);
+  });
+
+  test('K and J stay letters in a form field, with a modifier, and in a question asked over the window', () => {
+    const onNext = vi.fn();
+    renderDialog({ position: 1, count: 3, onNext });
+    fireEvent.keyDown(screen.getByLabelText('Title'), { key: 'j' });
+    fireEvent.keyDown(screen.getByRole('heading', { name: 'Alpha' }), { key: 'j', ctrlKey: true });
+    fireEvent.keyDown(screen.getByRole('heading', { name: 'Alpha' }), { key: 'J', shiftKey: true });
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Keep editing' }), { key: 'j' });
+    expect(onNext).not.toHaveBeenCalled();
+  });
+
+  test('a key with no item to go to does nothing', () => {
+    const onNext = vi.fn();
+    renderDialog({ position: 1, count: 2, onNext });
+    const k = new KeyboardEvent('keydown', { key: 'k', bubbles: true, cancelable: true });
+    screen.getByRole('heading', { name: 'Alpha' }).dispatchEvent(k);
+    expect(k.defaultPrevented).toBe(false);
+    expect(onNext).not.toHaveBeenCalled();
   });
 });

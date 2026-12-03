@@ -943,7 +943,7 @@ select {
   gap: 8px;
 }
 /* In the item panel the actions stay in view while the form scrolls past, and stop where the form ends. */
-.project-panel > form > .panel-actions {
+.panel-main > form > .panel-actions {
   position: sticky;
   bottom: 0;
   z-index: 1;
@@ -952,7 +952,7 @@ select {
   background: var(--surface);
   border-top: 1px solid var(--border);
 }
-.project-panel > form > .panel-actions .saved {
+.panel-main > form > .panel-actions .saved {
   min-height: 0;
   margin: 0 0 0 4px;
 }
@@ -2320,5 +2320,148 @@ a.btn {
     width: 184px;
     min-width: 184px;
     max-width: 184px;
+  }
+}
+
+/* The open item: a large window over the list, the details on the left and notes and files on the right. */
+.dialog.project-dialog {
+  width: min(1200px, calc(100vw - 2 * var(--gutter)));
+  max-width: none;
+  height: calc(100vh - 2 * var(--gutter));
+  max-height: none;
+  padding: 0;
+  overflow: hidden;
+}
+.dialog.project-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+/* The arrows to the item before and after this one, across the window's top. */
+.dialog-nav {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 16px;
+  border-bottom: 1px solid var(--border);
+}
+.dialog-nav-count {
+  margin: 0 0 0 8px;
+}
+.project-dialog .project-panel {
+  display: grid;
+  flex: 1;
+  min-height: 0;
+  grid-template-columns: minmax(0, 1fr) 380px;
+  padding: 0;
+  background: var(--bg);
+  border: none;
+  border-radius: 0;
+}
+.project-dialog .project-panel-missing {
+  display: block;
+  padding: 24px;
+}
+.panel-main {
+  min-width: 0;
+  overflow-y: auto;
+  padding: 24px 32px 0;
+}
+.project-dialog .panel-main > form > .panel-actions {
+  margin: 0 -32px;
+  padding-inline: 32px;
+}
+.panel-side {
+  min-width: 0;
+  overflow-y: auto;
+  padding: 0 16px 16px;
+  background: var(--surface);
+  border-left: 1px solid var(--border);
+}
+.panel-tabs {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  gap: 4px;
+  margin: 0 -16px 8px;
+  padding: 8px 16px 0;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+.panel-tab {
+  min-height: var(--control-height);
+  padding: 8px 12px;
+  font: inherit;
+  font-weight: 600;
+  color: var(--muted);
+  background: none;
+  border: none;
+  border-bottom: 3px solid transparent;
+  cursor: pointer;
+}
+.panel-tab[aria-selected='true'] {
+  color: var(--text);
+  border-bottom-color: var(--primary);
+}
+.tab-count {
+  font-weight: normal;
+}
+/* The tab names the section, so its own heading and rule are left to screen readers. */
+.panel-side .notes-section,
+.panel-side .files-section {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: none;
+}
+.panel-side .notes-section > h3,
+.panel-side .files-section > h3 {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+/* With room, the fields sit in two columns: Status beside Assignees, the start date beside the end date. */
+@media (min-width: 1100px) {
+  .project-dialog .panel-props {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-flow: row dense;
+    align-items: start;
+    column-gap: 32px;
+  }
+  .project-dialog .panel-props .panel-calendar {
+    grid-column: 2;
+  }
+}
+@media (max-width: 899px) {
+  .dialog.project-dialog {
+    width: 100vw;
+    height: 100vh;
+    border: none;
+    border-radius: 0;
+    overflow-y: auto;
+  }
+  .dialog.project-dialog[open] {
+    display: block;
+  }
+  .project-dialog .project-panel {
+    display: block;
+    height: auto;
+  }
+  .panel-main {
+    overflow: visible;
+    padding: 16px var(--gutter) 0;
+  }
+  .project-dialog .panel-main > form > .panel-actions {
+    margin: 0 calc(-1 * var(--gutter));
+    padding-inline: var(--gutter);
+  }
+  .panel-side {
+    overflow: visible;
+    border-top: 1px solid var(--border);
+    border-left: none;
   }
 }

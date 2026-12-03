@@ -140,3 +140,24 @@ describe('ProjectPanel assignees', () => {
     expect(screen.queryByRole('button', { name: 'Change assignees' })).toBeNull();
   });
 });
+
+describe('ProjectPanel notes and files tabs', () => {
+  test('Notes shows first; the Files tab swaps them, and arrow keys move between the tabs', () => {
+    renderPanel(item());
+    const notesTab = screen.getByRole('tab', { name: /^Notes/ });
+    const filesTab = screen.getByRole('tab', { name: /^Files/ });
+    expect(notesTab.getAttribute('aria-selected')).toBe('true');
+    const panelOf = (tab: HTMLElement) => document.getElementById(tab.getAttribute('aria-controls') ?? '') as HTMLElement;
+    expect(panelOf(notesTab).hidden).toBe(false);
+    expect(panelOf(filesTab).hidden).toBe(true);
+
+    fireEvent.click(filesTab);
+    expect(filesTab.getAttribute('aria-selected')).toBe('true');
+    expect(panelOf(notesTab).hidden).toBe(true);
+    expect(panelOf(filesTab).hidden).toBe(false);
+
+    fireEvent.keyDown(filesTab, { key: 'ArrowRight' });
+    expect(notesTab.getAttribute('aria-selected')).toBe('true');
+    expect(document.activeElement).toBe(notesTab);
+  });
+});

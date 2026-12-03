@@ -168,20 +168,26 @@ test('FR-1.7: the status pill and the Actions menu work on a row', async ({ page
   await expect(row(page, 'Hire')).toHaveCount(0);
 });
 
-test('FR-1.7: Review focus 5: switching view with unsaved panel text asks first', async ({ page, call, roadmap }) => {
+test('FR-1.7: Review focus 5: leaving the window with unsaved panel text asks first, then the view can be switched', async ({ page, call, roadmap }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   const { hire } = await seeded(call, roadmap.id);
   await page.clock.setFixedTime(NOW);
   await page.goto(`/r/${roadmap.id}/timeline/${hire}`);
   const panel = panelOf(page, 'Hire');
   await panel.getByLabel('Title', { exact: true }).fill('Hire a lead');
-  await views(page).getByRole('link', { name: 'List', exact: true }).click();
+  // The window covers the view switcher, so leaving it is where the question comes.
+  await page.keyboard.press('Escape');
   const dialog = page.getByRole('dialog', { name: 'Discard your unsaved changes to Hire?' });
   await expect(dialog).toBeVisible();
   await dialog.getByRole('button', { name: 'Keep editing', exact: true }).click();
   await expect(dialog).toHaveCount(0);
   await expect(page).toHaveURL(`/r/${roadmap.id}/timeline/${hire}`);
   await expect(panel.getByLabel('Title', { exact: true })).toHaveValue('Hire a lead');
+
+  await panel.getByRole('button', { name: 'Close', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Discard', exact: true }).click();
+  await views(page).getByRole('link', { name: 'List', exact: true }).click();
+  await expect(page).toHaveURL(`/r/${roadmap.id}/projects`);
 });
 
 test('FR-1.7: filters apply: a search shows the match and its greyed ancestor', async ({ page, call, roadmap }) => {

@@ -14,7 +14,9 @@ import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent 
 import { Link } from 'react-router-dom';
 import { errorCode, errorMessage, GENERIC_ERROR, ITEM_READ_ONLY, itemActionMessage, messageFor } from '../api/errors.ts';
 import { AttachmentsSection } from '../attachments/AttachmentsSection.tsx';
+import { useAttachments } from '../attachments/useAttachments.ts';
 import { NotesSection } from '../notes/NotesSection.tsx';
+import { useNotes } from '../notes/useNotes.ts';
 import { Alert } from '../ui/Alert.tsx';
 import { Button } from '../ui/Button.tsx';
 import { Field } from '../ui/Field.tsx';
@@ -25,6 +27,9 @@ import { isAssigned, useUpdateProject } from './useProjects.ts';
 import { levelName, statusName, warningText } from './names.ts';
 import { AssigneesField } from './AssigneesField.tsx';
 import { PanelLists, type ListValues, type MemberName } from './PanelLists.tsx';
+
+const SIDE_TABS = ['notes', 'files'] as const;
+type SideTab = (typeof SIDE_TABS)[number];
 
 interface FormValues extends ListValues {
   title: string;
@@ -223,11 +228,29 @@ export function ProjectPanel({ roadmapId, role, myId, item, byId, listPath, onCl
   };
 
   const id = (name: string) => `panel-${item.id}-${name}`;
+
+  // The side column's tabs, with how many notes and files each holds (the sections fetch the same lists).
+  const [tab, setTab] = useState<SideTab>('notes');
+  const notes = useNotes(roadmapId, item.id);
+  const files = useAttachments(roadmapId, item.id);
+  const counts: Record<SideTab, number> = {
+    notes: notes.data?.notes.filter((n) => !n.deleted).length ?? 0,
+    files: files.data?.attachments.length ?? 0,
+  };
+  // Left and right arrows move between the tabs, and focus goes with the choice.
+  const onTabKey = (e: KeyboardEvent) => {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    e.preventDefault();
+    const next = SIDE_TABS[(SIDE_TABS.indexOf(tab) + 1) % SIDE_TABS.length] ?? 'notes';
+    setTab(next);
+    document.getElementById(`${id(next)}-tab`)?.focus();
+  };
   const canSetPriority = can({ role, action: 'project.setPriority' });
   const canAssign = can({ role, action: 'project.assign' });
 
   return (
     <section className="project-panel" aria-labelledby={headingId} onKeyDown={onKeyDown}>
+      <div className="panel-main">
       <Link
         to={listPath}
         className="text-link panel-back"
@@ -371,16 +394,42 @@ export function ProjectPanel({ roadmapId, role, myId, item, byId, listPath, onCl
           </div>
         </div>
       </form>
-      <AttachmentsSection roadmapId={roadmapId} item={item} editable={editable} timeZone={timeZone} />
-      <NotesSection
-        roadmapId={roadmapId}
-        item={item}
-        role={role}
-        myId={myId}
-        members={members}
-        timeZone={timeZone}
-        onDraftChange={setNoteDraft}
-      />
+      </div>
+      {/* Notes and files beside the details, one at a time. Both stay mounted, so a half-typed note survives a switch. */}
+      <div className="panel-side">
+        <div role="tablist" aria-label="Notes and files" className="panel-tabs" onKeyDown={onTabKey}>
+          {SIDE_TABS.map((t) => (
+            <button
+              key={t}
+              type="button"
+              role="tab"
+              id={`${id(t)}-tab`}
+              aria-selected={tab === t}
+              aria-controls={`${id(t)}-tabpanel`}
+              tabIndex={tab === t ? 0 : -1}
+              className="panel-tab"
+              onClick={() => setTab(t)}
+            >
+              {t === 'notes' ? 'Notes' : 'Files'}
+              {counts[t] > 0 && <span className="tab-count"> {counts[t]}</span>}
+            </button>
+          ))}
+        </div>
+        <div role="tabpanel" id={`${id('notes')}-tabpanel`} aria-labelledby={`${id('notes')}-tab`} hidden={tab !== 'notes'}>
+          <NotesSection
+            roadmapId={roadmapId}
+            item={item}
+            role={role}
+            myId={myId}
+            members={members}
+            timeZone={timeZone}
+            onDraftChange={setNoteDraft}
+          />
+        </div>
+        <div role="tabpanel" id={`${id('files')}-tabpanel`} aria-labelledby={`${id('files')}-tab`} hidden={tab !== 'files'}>
+          <AttachmentsSection roadmapId={roadmapId} item={item} editable={editable} timeZone={timeZone} />
+        </div>
+      </div>
     </section>
   );
 }

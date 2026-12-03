@@ -228,7 +228,7 @@ test('FR-1.5: text in a note box counts as unsaved: Escape and opening another r
   await expect(page).toHaveURL(projectUrl(id, itemId));
   await expect(newNoteBox(notes)).toHaveValue('Half a thought');
 
-  await page.getByRole('link', { name: 'Beta', exact: true }).click();
+  await page.getByRole('button', { name: 'Next project', exact: true }).click();
   await expect(dialog).toBeVisible();
   await dialog.getByRole('button', { name: 'Keep editing', exact: true }).click();
   await expect(page).toHaveURL(projectUrl(id, itemId));
@@ -236,7 +236,7 @@ test('FR-1.5: text in a note box counts as unsaved: Escape and opening another r
 
   // Once the box is empty again, nothing asks.
   await newNoteBox(notes).fill('');
-  await page.getByRole('link', { name: 'Beta', exact: true }).click();
+  await page.getByRole('button', { name: 'Next project', exact: true }).click();
   await expect(panelOf(page, 'Beta')).toBeVisible();
   await expect(dialog).toHaveCount(0);
 });
@@ -476,6 +476,7 @@ test('FR-1.5: at 375 px the @ list is inside the viewport and passes axe, a tap 
   await page.keyboard.press('Escape');
   await expect(frame).toHaveCount(0);
   await expect(box).toHaveValue('@zzz');
-  await expect(page.getByRole('dialog')).toHaveCount(0);
+  // Only the project's own window is open: Escape closed the list, not the window, and asked nothing.
+  await expect(page.getByRole('dialog')).toHaveCount(1);
   await expect(page).toHaveURL(projectUrl(id, itemId));
 });

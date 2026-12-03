@@ -1,4 +1,4 @@
-import { activeFilterCount, can, NO_FILTERS, TIMELINE_ZOOMS, type ProjectList, type TimelineZoom } from '@roadmap/shared';
+import { activeFilterCount, buildTree, can, NO_FILTERS, TIMELINE_ZOOMS, type Project, type ProjectList, type TimelineZoom, type TreeNode } from '@roadmap/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
@@ -21,6 +21,7 @@ import {
   useCollapsed,
   type AddTarget,
 } from './ProjectTree.tsx';
+import { ProjectDialog } from './ProjectDialog.tsx';
 import { ProjectPanel } from './ProjectPanel.tsx';
 import {
   isAssigned,
@@ -35,6 +36,15 @@ import { viewPath, ViewSwitcher, type ProjectView } from './ViewSwitcher.tsx';
 
 const FILTERS_BUTTON_ID = 'filters-button';
 const SEARCH_ID = 'project-search';
+/** The items of a tree in the order the List shows them, parents before their children. */
+function flattenTree(nodes: TreeNode[], out: Project[] = []): Project[] {
+  for (const node of nodes) {
+    out.push(node.item);
+    flattenTree(node.children, out);
+  }
+  return out;
+}
+
 const LEVELS: readonly ViewOptions['level'][] = [1, 2, 3, 4];
 
 /** The items of one roadmap in one view, with the search, filters, view switcher and the item panel. */
@@ -119,6 +129,21 @@ export function ProjectsPage({ view }: { view: ProjectView }) {
     document.getElementById(SEARCH_ID)?.focus();
   };
 
+  // The open item's neighbours in the order the list shows them, for the arrows at the top of its window.
+  const order = useMemo(() => flattenTree(buildTree(shown)), [shown]);
+  const at = selected ? order.findIndex((i) => i.id === selected.id) : -1;
+  const before = at > 0 ? order[at - 1] : undefined;
+  const after = at >= 0 ? order[at + 1] : undefined;
+  const nav =
+    at >= 0
+      ? {
+          position: at + 1,
+          count: order.length,
+          onPrevious: before && (() => actions.openItem(before.id)),
+          onNext: after && (() => actions.openItem(after.id)),
+        }
+      : undefined;
+
   const canAddTop = can({ role, action: 'project.create', ctx: { isAssigned: false } });
   // Adding happens on the List only, where the new item's place in the order can be seen.
   const showNewProject = canAddTop && view === 'list';
@@ -163,7 +188,7 @@ export function ProjectsPage({ view }: { view: ProjectView }) {
       )}
 
       {hasList && (
-        <div className={hasPanel ? 'projects-layout has-panel' : 'projects-layout'}>
+        <div className="projects-layout">
           <div className="projects-list">
             <div className="list-toolbar">
               <Field
@@ -310,33 +335,36 @@ export function ProjectsPage({ view }: { view: ProjectView }) {
               />
             )}
           </div>
-          {selected && (
-            <ProjectPanel
-              key={selected.id}
-              roadmapId={roadmapId}
-              role={role}
-              myId={me.data?.user.id}
-              item={selected}
-              byId={projects.byId}
-              listPath={viewUrl}
-              onClose={actions.closePanel}
-              onReload={actions.reloadItem}
-              members={members.data?.members ?? []}
-              ownChange={actions.ownChange}
-              onToggleAssignee={actions.toggleAssignee}
-              onSetPriorityLabel={actions.changePriorityLabel}
-              onDirtyChange={actions.onDirtyChange}
-              onAddToCalendar={actions.addToCalendar}
-              timeZone={me.data?.user.timezone ?? 'UTC'}
-            />
-          )}
-          {hasPanel && !selected && (
-            <section className="project-panel" aria-label="Details">
-              <Alert>This item no longer exists, or you don't have access to it.</Alert>
-              <Link to={viewUrl} className="text-link">
-                Back to projects
-              </Link>
-            </section>
+          {hasPanel && (
+            <ProjectDialog label={selected?.title ?? 'Details'} nav={nav} onClose={actions.closePanel}>
+              {selected ? (
+                <ProjectPanel
+                  key={selected.id}
+                  roadmapId={roadmapId}
+                  role={role}
+                  myId={me.data?.user.id}
+                  item={selected}
+                  byId={projects.byId}
+                  listPath={viewUrl}
+                  onClose={actions.closePanel}
+                  onReload={actions.reloadItem}
+                  members={members.data?.members ?? []}
+                  ownChange={actions.ownChange}
+                  onToggleAssignee={actions.toggleAssignee}
+                  onSetPriorityLabel={actions.changePriorityLabel}
+                  onDirtyChange={actions.onDirtyChange}
+                  onAddToCalendar={actions.addToCalendar}
+                  timeZone={me.data?.user.timezone ?? 'UTC'}
+                />
+              ) : (
+                <section className="project-panel project-panel-missing" aria-label="Details">
+                  <Alert>This item no longer exists, or you don't have access to it.</Alert>
+                  <Link to={viewUrl} className="text-link">
+                    Back to projects
+                  </Link>
+                </section>
+              )}
+            </ProjectDialog>
           )}
         </div>
       )}

@@ -265,6 +265,7 @@ jobs:
           severity: CRITICAL,HIGH
           exit-code: 1
           ignore-unfixed: true
+          trivyignores: deploy/poc/otel/.trivyignore
       # MinIO is not scanned: it runs only in this job, never in a deployment.
       - name: "NFR observability: the collector starts with debug.yaml and with xray.yaml"
         # The ADOT image has no validate command (its root command takes only --config, --feature-gates and --set),

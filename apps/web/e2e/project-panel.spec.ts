@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { apiAs, expectNoA11yViolations, openProject, projectRow, seedProject, useCspGuard } from './helpers.ts';
 import { expect, joinByApi, test } from './fixtures.ts';
 
@@ -6,6 +6,12 @@ useCspGuard();
 
 const panelOf = (page: Page, title: string) => page.getByRole('region', { name: title, exact: true });
 const projectUrl = (roadmapId: string, projectId: string) => `/r/${roadmapId}/projects/${projectId}`;
+
+/** The Assignees row lists names only; its member list opens with "Change assignees". */
+async function openAssignees(group: Locator): Promise<Locator> {
+  await group.getByRole('button', { name: 'Change assignees', exact: true }).click();
+  return group;
+}
 
 test('FR-1.4: an Admin opens an item, changes title, description, status and dates, saves, and the row and a reload show them', async ({ page, browser, call, roadmap }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -218,7 +224,8 @@ test('a Contributor who is not assigned sees the fields read-only with the expla
   await expect(panelOf(p, 'Mine, renamed').getByRole('status')).toHaveText('Saved.');
   await expect(projectRow(p, 'Mine, renamed')).toBeVisible();
 
-  // The assigned Contributor changes status from the row, too.
+  // The assigned Contributor changes status from the row, too, once the window over the list is closed.
+  await panelOf(p, 'Mine, renamed').getByRole('button', { name: 'Close', exact: true }).click();
   await p.getByRole('button', { name: /^Status of Mine, renamed/ }).click();
   await p.getByRole('menuitemradio', { name: 'Done' }).click();
   await expect(projectRow(p, 'Mine, renamed')).toContainText('Done');
@@ -240,25 +247,25 @@ test('the status pill reports a stale version with the conflict message and refr
   await expect(projectRow(page, 'Moved')).toContainText('Not started');
 });
 
-test('the panel is a side panel at 1280 px and a full screen with "Back to projects" at 375 px', async ({ page, call, roadmap }) => {
+test('the panel opens in a window over the list at 1280 px, and full screen with "Back to projects" at 375 px', async ({ page, call, roadmap }) => {
   const id = roadmap.id;
   const itemId = await seedProject(call, id, 'Alpha');
   await seedProject(call, id, 'Beta');
 
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto(projectUrl(id, itemId));
+  const window = page.getByRole('dialog', { name: 'Alpha', exact: true });
   const panel = panelOf(page, 'Alpha');
+  await expect(window).toBeVisible();
   await expect(panel).toBeVisible();
-  const row = projectRow(page, 'Beta');
-  await expect(row).toBeVisible();
-  const [rowBox, panelBox] = [(await row.boundingBox())!, (await panel.boundingBox())!];
-  expect(panelBox.x).toBeGreaterThanOrEqual(rowBox.x + rowBox.width - 1);
+  // Notes and files sit in their own column beside the details.
+  const [details, side] = [(await panel.getByLabel('Title', { exact: true }).boundingBox())!, (await panel.getByRole('tablist').boundingBox())!];
+  expect(side.x).toBeGreaterThanOrEqual(details.x + details.width - 1);
   await expect(page.getByRole('link', { name: 'Back to projects', exact: true })).toBeHidden();
 
   await page.setViewportSize({ width: 375, height: 667 });
   await expect(panel).toBeVisible();
-  await expect(page.getByRole('table')).toBeHidden();
-  const narrow = (await panel.boundingBox())!;
+  const narrow = (await window.boundingBox())!;
   expect(narrow.x).toBeGreaterThanOrEqual(0);
   expect(narrow.x + narrow.width).toBeLessThanOrEqual(375);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
@@ -360,9 +367,9 @@ test('focus moves into the panel and back to the row on Close and on Escape; the
   await expect(page).toHaveURL(`/r/${id}/projects`);
   await expect(page.getByRole('link', { name: 'Alpha', exact: true })).toBeFocused();
 
-  // Choosing another row moves into that item's panel, with its own values.
+  // The Next arrow moves into the following item's panel, with its own values.
   await openProject(page, 'Alpha');
-  await openProject(page, 'Beta');
+  await page.getByRole('button', { name: 'Next project', exact: true }).click();
   await expect(panelOf(page, 'Beta').getByRole('heading', { name: 'Beta', level: 2 })).toBeFocused();
 
   // If the row is gone when the panel closes, focus goes to the page heading.
@@ -400,38 +407,79 @@ test('a background refetch does not wipe what is typed in the panel', async ({ p
   expect(stored.items.find((i) => i.id === itemId)).toMatchObject({ status: 'done', description: '' });
 });
 
-test('changing status from the row while the panel has unsaved edits keeps the edits, and Save succeeds', async ({ page, call, roadmap }) => {
+test('the arrows at the top of the window, and K and J, open the item before and after this one, in the order of the list', async ({ page, call, roadmap }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   const id = roadmap.id;
-  const itemId = await seedProject(call, id, 'Alpha');
-  await page.goto(projectUrl(id, itemId));
-  const panel = panelOf(page, 'Alpha');
-  await panel.getByLabel('Title', { exact: true }).fill('Alpha, renamed');
+  const first = await seedProject(call, id, 'Alpha');
+  await seedProject(call, id, 'Alpha child', first);
+  await seedProject(call, id, 'Beta');
+  await page.goto(projectUrl(id, first));
+  const window = page.getByRole('dialog', { name: 'Alpha', exact: true });
+  await expect(window.getByText('1 of 3', { exact: true })).toBeVisible();
+  // The first item has nothing before it.
+  await expect(page.getByRole('button', { name: 'Previous project', exact: true })).toHaveCount(0);
 
-  await page.getByRole('button', { name: /^Status of Alpha/ }).click();
-  await page.getByRole('menuitemradio', { name: 'In progress' }).click();
-  await expect(projectRow(page, 'Alpha')).toContainText('In progress');
-  await expect(panel.getByLabel('Status', { exact: true })).toHaveValue('in_progress');
-  await expect(panel.getByLabel('Title', { exact: true })).toHaveValue('Alpha, renamed');
+  await page.getByRole('button', { name: 'Next project', exact: true }).click();
+  await expect(panelOf(page, 'Alpha child').getByRole('heading', { name: 'Alpha child', level: 2 })).toBeFocused();
+  await expect(page.getByRole('dialog', { name: 'Alpha child', exact: true }).getByText('2 of 3', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Next project', exact: true }).click();
+  await expect(panelOf(page, 'Beta')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Next project', exact: true })).toHaveCount(0);
 
-  // A second change from the pill uses the newest version too.
-  await page.getByRole('button', { name: /^Status of Alpha/ }).click();
-  await page.getByRole('menuitemradio', { name: 'Blocked' }).click();
-  await expect(projectRow(page, 'Alpha')).toContainText('Blocked');
-  await expect(panel.getByLabel('Status', { exact: true })).toHaveValue('blocked');
-  await expect(page.getByRole('alert')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Previous project', exact: true }).click();
+  await expect(panelOf(page, 'Alpha child')).toBeVisible();
+  await expectNoA11yViolations(page);
 
-  await panel.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(panelOf(page, 'Alpha, renamed').getByRole('status')).toHaveText('Saved.');
-  await expect(page.getByRole('alert')).toHaveCount(0);
-
-  await page.reload();
-  const again = panelOf(page, 'Alpha, renamed');
-  await expect(again.getByLabel('Title', { exact: true })).toHaveValue('Alpha, renamed');
-  await expect(again.getByLabel('Status', { exact: true })).toHaveValue('blocked');
+  // K and J do the same from the window, but stay letters in a field.
+  await page.keyboard.press('k');
+  await expect(panelOf(page, 'Alpha').getByRole('heading', { name: 'Alpha', level: 2 })).toBeFocused();
+  await page.keyboard.press('j');
+  await expect(panelOf(page, 'Alpha child')).toBeVisible();
+  const title = panelOf(page, 'Alpha child').getByLabel('Title', { exact: true });
+  await title.press('End');
+  await title.press('j');
+  await expect(title).toHaveValue('Alpha childj');
+  await expect(page).toHaveURL(/\/projects\/[^/]+$/);
+  await expect(panelOf(page, 'Alpha child')).toBeVisible();
 });
 
-test('unsaved edits are not thrown away silently: Escape, Close, Back to projects and another row ask first', async ({ page, call, roadmap }) => {
+test('a list heading folds its list, shows a count, and the list stays folded for the next item and after a reload', async ({ page, call, roadmap }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const id = roadmap.id;
+  const first = await seedProject(call, id, 'Alpha');
+  await call('PATCH', `/api/roadmaps/${id}/projects/${first}`, { version: 1, tags: ['web', 'q1'] });
+  await seedProject(call, id, 'Beta');
+  await page.goto(projectUrl(id, first));
+  const panel = panelOf(page, 'Alpha');
+  const tags = panel.getByRole('button', { name: 'Tags', exact: true });
+  await expect(tags).toHaveAttribute('aria-expanded', 'true');
+  await expect(tags).toContainText('2');
+  await expect(panel.getByText('web', { exact: true })).toBeVisible();
+
+  // A half-typed tag survives folding.
+  await panel.getByRole('button', { name: 'Add a tag', exact: true }).click();
+  await panel.getByLabel('Add a tag', { exact: true }).fill('beta');
+  await tags.click();
+  await expect(tags).toHaveAttribute('aria-expanded', 'false');
+  await expect(panel.getByText('web', { exact: true })).toBeHidden();
+  await expect(tags).toBeFocused();
+  await expectNoA11yViolations(page);
+  await page.keyboard.press('Enter');
+  await expect(tags).toHaveAttribute('aria-expanded', 'true');
+  await expect(panel.getByLabel('Add a tag', { exact: true })).toHaveValue('beta');
+  await panel.getByLabel('Add a tag', { exact: true }).fill('');
+  await tags.click();
+  await expect(tags).toHaveAttribute('aria-expanded', 'false');
+
+  // The next item opens with Tags folded, and so does the page after a reload.
+  await page.getByRole('button', { name: 'Next project', exact: true }).click();
+  await expect(panelOf(page, 'Beta').getByRole('button', { name: 'Tags', exact: true })).toHaveAttribute('aria-expanded', 'false');
+  await expect(panelOf(page, 'Beta').getByRole('button', { name: 'Links', exact: true })).toHaveAttribute('aria-expanded', 'true');
+  await page.reload();
+  await expect(panelOf(page, 'Beta').getByRole('button', { name: 'Tags', exact: true })).toHaveAttribute('aria-expanded', 'false');
+});
+
+test('unsaved edits are not thrown away silently: Escape, Close, Back to projects and the Next arrow ask first', async ({ page, call, roadmap }) => {
   // A long walk through one panel: slow, so a timeout under load names its step instead of the test's budget.
   test.slow();
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -460,22 +508,18 @@ test('unsaved edits are not thrown away silently: Escape, Close, Back to project
   await expect(description).toHaveValue('Draft');
   await expect(description).toBeFocused();
 
-  // The same question from Close, from another row, and from the row menu's Open.
+  // The same question from Close and from the Next arrow.
   await panel.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(dialog).toBeVisible();
   await dialog.getByRole('button', { name: 'Keep editing', exact: true }).click();
-  await page.getByRole('link', { name: 'Beta', exact: true }).click();
+  await page.getByRole('button', { name: 'Next project', exact: true }).click();
   await expect(dialog).toBeVisible();
   await dialog.getByRole('button', { name: 'Keep editing', exact: true }).click();
   await expect(page).toHaveURL(projectUrl(id, itemId));
-  await page.getByRole('button', { name: 'Actions for Beta' }).click();
-  await page.getByRole('menuitem', { name: 'Open' }).click();
-  await expect(dialog).toBeVisible();
-  await dialog.getByRole('button', { name: 'Keep editing', exact: true }).click();
   await expect(description).toHaveValue('Draft');
 
   // Discard goes where the person was going.
-  await page.getByRole('link', { name: 'Beta', exact: true }).click();
+  await page.getByRole('button', { name: 'Next project', exact: true }).click();
   await expect(dialog).toBeVisible();
   await dialog.getByRole('button', { name: 'Discard', exact: true }).click();
   await expect(panelOf(page, 'Beta')).toBeVisible();
@@ -533,7 +577,7 @@ test('New project is the primary button until an editable panel opens, then Save
   expect(itemId).toBeTruthy();
 });
 
-test("a status change from the row does not hide another session's edit", async ({ page, call, roadmap }) => {
+test("a priority label change in the panel does not hide another session's edit", async ({ page, call, roadmap }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   const id = roadmap.id;
   const itemId = await seedProject(call, id, 'Alpha');
@@ -547,21 +591,20 @@ test("a status change from the row does not hide another session's edit", async 
   await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')));
   await refetched;
 
-  await page.getByRole('button', { name: /^Status of Alpha/ }).click();
-  await page.getByRole('menuitemradio', { name: 'Done' }).click();
-  await expect(projectRow(page, 'Alpha')).toContainText('Done');
-  // The form never saw their change, so it keeps its own status and version.
-  await expect(panel.getByLabel('Status', { exact: true })).toHaveValue('not_started');
+  await panel.getByLabel('Priority label', { exact: true }).selectOption('P2');
+  await expect(projectRow(page, 'Alpha')).toContainText('P2');
+  // The form never saw their change, so it keeps its own version.
+  await expect(panel.getByLabel('Description', { exact: true })).toHaveValue('');
 
   await panel.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('Someone else changed this at the same time. Reload and try again.');
-  const stored = await call<{ items: { id: string; title: string; description: string; status: string }[] }>('GET', `/api/roadmaps/${id}/projects`);
-  expect(stored.items.find((i) => i.id === itemId)).toMatchObject({ title: 'Alpha', description: 'Theirs', status: 'done' });
+  const stored = await call<{ items: { id: string; title: string; description: string; priorityLabel: string | null }[] }>('GET', `/api/roadmaps/${id}/projects`);
+  expect(stored.items.find((i) => i.id === itemId)).toMatchObject({ title: 'Alpha', description: 'Theirs', priorityLabel: 'P2' });
 
   // Reload brings in both changes.
   await page.getByRole('alert').getByRole('button', { name: 'Reload', exact: true }).click();
   await expect(panelOf(page, 'Alpha').getByLabel('Description', { exact: true })).toHaveValue('Theirs');
-  await expect(panelOf(page, 'Alpha').getByLabel('Status', { exact: true })).toHaveValue('done');
+  await expect(panelOf(page, 'Alpha').getByLabel('Priority label', { exact: true })).toHaveValue('P2');
 });
 
 interface Member {
@@ -580,7 +623,8 @@ test('FR-1.6: an Admin assigns two members and the row lists both names', async 
   await page.goto(projectUrl(id, itemId));
 
   const panel = panelOf(page, 'Build it');
-  const group = panel.getByRole('group', { name: 'Assignees' });
+  const group = await openAssignees(panel.getByRole('group', { name: 'Assignees' }));
+  await expect(group.getByLabel('Search members', { exact: true })).toBeFocused();
   await expect(group.getByRole('checkbox')).toHaveCount(2);
   // The box ticks once the server has saved it.
   await group.getByLabel(owner.name, { exact: true }).click();
@@ -592,7 +636,7 @@ test('FR-1.6: an Admin assigns two members and the row lists both names', async 
   await expect(page.getByRole('alert')).toHaveCount(0);
 
   await page.reload();
-  const again = panelOf(page, 'Build it').getByRole('group', { name: 'Assignees' });
+  const again = await openAssignees(panelOf(page, 'Build it').getByRole('group', { name: 'Assignees' }));
   await expect(again.getByLabel(owner.name, { exact: true })).toBeChecked();
   await expect(again.getByLabel(second.user.name, { exact: true })).toBeChecked();
 
@@ -608,7 +652,7 @@ test("FR-1.6: ticking an assignee on a stale list shows the conflict message and
   const other = await joinByApi(browser, call, id, 'admin', 'carol');
   const itemId = await seedProject(call, id, 'Shared work');
   await page.goto(projectUrl(id, itemId));
-  const group = panelOf(page, 'Shared work').getByRole('group', { name: 'Assignees' });
+  const group = await openAssignees(panelOf(page, 'Shared work').getByRole('group', { name: 'Assignees' }));
   await expect(group.getByRole('checkbox')).toHaveCount(2);
 
   // A second session assigns Carol; this page has not refetched, so its list still shows nobody assigned.
@@ -627,7 +671,7 @@ test("FR-1.6: ticking an assignee on a stale list shows the conflict message and
   await expect(group.getByLabel(owner.name, { exact: true })).toBeChecked();
   await expect(page.getByRole('alert')).toHaveCount(0);
   await page.reload();
-  const again = panelOf(page, 'Shared work').getByRole('group', { name: 'Assignees' });
+  const again = await openAssignees(panelOf(page, 'Shared work').getByRole('group', { name: 'Assignees' }));
   await expect(again.getByLabel(owner.name, { exact: true })).toBeChecked();
   await expect(again.getByLabel(other.user.name, { exact: true })).toBeChecked();
   await other.context.close();
@@ -639,6 +683,10 @@ test('FR-1.4: an Admin adds a tag, a link and a milestone, saves, and a reload s
   const itemId = await seedProject(call, id, 'Ship it');
   await page.goto(projectUrl(id, itemId));
   const panel = panelOf(page, 'Ship it');
+  // Each list's add controls are folded behind a button until asked for.
+  // Each opens with focus in its first field, so the last one opened, Tags, holds focus.
+  for (const name of ['Add a milestone', 'Add a link', 'Add a tag']) await panel.getByRole('button', { name, exact: true }).click();
+  await expect(panel.getByLabel('Add a tag', { exact: true })).toBeFocused();
 
   // The three validation messages.
   await panel.getByRole('button', { name: 'Add', exact: true }).click();
@@ -699,6 +747,7 @@ test('FR-1.4: an Admin marks an item blocked by another, and the select does not
   const other = await seedProject(call, id, 'Other item');
   await page.goto(projectUrl(id, middle));
   const panel = panelOf(page, 'Middle item');
+  await panel.getByRole('button', { name: 'Add an item this is blocked by', exact: true }).click();
   const select = panel.getByLabel('Add an item this is blocked by', { exact: true });
 
   await expect(select.locator('option')).toHaveCount(2);
@@ -718,6 +767,7 @@ test('FR-1.4: an Admin marks an item blocked by another, and the select does not
 
   // The other item cannot now be blocked by this one: that would be a cycle.
   await page.goto(projectUrl(id, other));
+  await panelOf(page, 'Other item').getByRole('button', { name: 'Add an item this is blocked by', exact: true }).click();
   const otherOptions = panelOf(page, 'Other item').getByLabel('Add an item this is blocked by', { exact: true }).locator('option');
   await expect(otherOptions.first()).toBeAttached();
   expect((await otherOptions.allInnerTexts()).map((t) => t.trim())).not.toContain('Middle item');
@@ -773,7 +823,7 @@ test('with unsaved text in the panel, changing assignees and the priority label 
   const panel = panelOf(page, 'Alpha');
   await panel.getByLabel('Title', { exact: true }).fill('Alpha, renamed');
 
-  await panel.getByRole('group', { name: 'Assignees' }).getByLabel(owner.name, { exact: true }).click();
+  await (await openAssignees(panel.getByRole('group', { name: 'Assignees' }))).getByLabel(owner.name, { exact: true }).click();
   await expect(projectRow(page, 'Alpha')).toContainText(owner.name);
   await panel.getByLabel('Priority label', { exact: true }).selectOption('P3');
   await expect(projectRow(page, 'Alpha')).toContainText('1 · P3');
@@ -786,7 +836,7 @@ test('with unsaved text in the panel, changing assignees and the priority label 
 
   await page.reload();
   const again = panelOf(page, 'Alpha, renamed');
-  await expect(again.getByRole('group', { name: 'Assignees' }).getByLabel(owner.name, { exact: true })).toBeChecked();
+  await expect(again.getByRole('group', { name: 'Assignees' })).toContainText(owner.name);
   await expect(again.getByLabel('Priority label', { exact: true })).toHaveValue('P3');
 });
 
@@ -796,6 +846,7 @@ test('tags, links, milestones and blocked by count as unsaved edits and are aske
   const itemId = await seedProject(call, id, 'Alpha');
   await page.goto(projectUrl(id, itemId));
   const panel = panelOf(page, 'Alpha');
+  await panel.getByRole('button', { name: 'Add a tag', exact: true }).click();
   await panel.getByLabel('Add a tag', { exact: true }).fill('x');
   await panel.getByRole('button', { name: 'Add', exact: true }).click();
   await panel.getByRole('button', { name: 'Close', exact: true }).click();
@@ -814,6 +865,7 @@ test('FR-1.4: arrow keys on the "blocked by" select add nothing; "Add item" adds
   await seedProject(call, id, 'Second choice');
   await page.goto(projectUrl(id, itemId));
   const panel = panelOf(page, 'Target item');
+  await panel.getByRole('button', { name: 'Add an item this is blocked by', exact: true }).click();
   const select = panel.getByLabel('Add an item this is blocked by', { exact: true });
   const add = panel.getByRole('button', { name: 'Add item', exact: true });
 
@@ -845,6 +897,7 @@ test('the "blocked by" choices are indented by level with non-breaking spaces, w
   await seedProject(call, id, 'Deep item', mid);
   const lone = await seedProject(call, id, 'Lone item');
   await page.goto(projectUrl(id, lone));
+  await panelOf(page, 'Lone item').getByRole('button', { name: 'Add an item this is blocked by', exact: true }).click();
   const options = panelOf(page, 'Lone item').getByLabel('Add an item this is blocked by', { exact: true }).locator('option');
   await expect(options).toHaveCount(4);
   // The raw text, not trimmed: two non-breaking spaces a level.
@@ -857,6 +910,7 @@ test('removing a tag keeps focus in the tag list: the next remove button, else t
   const itemId = await seedProject(call, id, 'Alpha');
   await page.goto(projectUrl(id, itemId));
   const panel = panelOf(page, 'Alpha');
+  await panel.getByRole('button', { name: 'Add a tag', exact: true }).click();
   const tag = panel.getByLabel('Add a tag', { exact: true });
   for (const t of ['a', 'b', 'c']) {
     await tag.fill(t);

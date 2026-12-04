@@ -939,7 +939,107 @@ select {
 .panel-actions {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
+}
+/* In the item panel the actions stay in view while the form scrolls past, and stop where the form ends. */
+.panel-main > form > .panel-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  margin: 0 -16px;
+  padding: 12px 16px;
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+}
+.panel-main > form > .panel-actions .saved {
+  min-height: 0;
+  margin: 0 0 0 4px;
+}
+/* The item's status, dates and priority: one row each, the label beside its value. */
+.panel-props {
+  margin-bottom: 16px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+}
+.panel-props .field {
+  display: grid;
+  grid-template-columns: 7rem minmax(0, 1fr);
+  align-items: center;
+  column-gap: 8px;
+  margin-bottom: 8px;
+}
+.panel-props .field label {
+  margin-bottom: 0;
+}
+.panel-props .field > :not(label) {
+  grid-column: 2;
+}
+.panel-props .prop-row {
+  display: grid;
+  grid-template-columns: 7rem minmax(0, 1fr);
+  align-items: start;
+  column-gap: 8px;
+  min-height: var(--control-height);
+  margin-bottom: 8px;
+}
+.prop-label {
+  padding-top: 2px;
+  font-weight: 600;
+}
+/* In the window, field labels step back so the values read first: smaller, regular weight, the muted text colour. */
+.project-dialog .panel-props .field label,
+.project-dialog .panel-props .prop-label,
+.project-dialog .panel-main form > .field > label {
+  color: var(--muted);
+  font-size: 0.875rem;
+  font-weight: 400;
+}
+/* The names' first line is as tall as a field, so the smaller label sits level with it whether or not Change wraps. */
+.project-dialog .panel-props .prop-label {
+  padding-top: 11px;
+}
+.project-dialog .assignee-pills {
+  align-items: center;
+  min-height: var(--control-height);
+}
+.prop-value {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+.assignee-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+/* The member list opens under the Assignees row, across the panel's width. */
+.assignee-picker {
+  grid-column: 1 / -1;
+  margin-top: 8px;
+  padding: 12px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.assignee-picker .field {
+  display: block;
+}
+.assignee-picker .field label {
+  margin-bottom: 4px;
+}
+.assignee-picker .check {
+  margin-bottom: 0;
+}
+.assignee-picker .btn {
+  margin-top: 8px;
+}
+.panel-props .panel-calendar {
+  margin: -4px 0 8px calc(7rem + 8px);
 }
 .saved {
   min-height: 1.5em;
@@ -1003,6 +1103,47 @@ select {
   margin: 0 0 16px;
   padding: 0;
   border: none;
+}
+/* Each list in the item panel starts under a rule, as Files and Notes do. */
+.project-panel .panel-group {
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.project-panel .panel-group legend {
+  float: left;
+  width: 100%;
+  margin-bottom: 4px;
+}
+.project-panel .panel-group legend + * {
+  clear: left;
+}
+/* The list's heading is a button that folds the list; it reads as a heading, with a chevron that turns when folded. */
+.group-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--control-height);
+  margin-left: -4px;
+  padding: 0 4px;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.group-toggle[aria-expanded='false'] .group-chevron {
+  transform: rotate(-90deg);
+}
+.group-count {
+  color: var(--muted);
+  font-weight: 400;
+}
+.project-panel .panel-group:has(.group-body[hidden]) {
+  margin-bottom: 0;
+}
+.add-toggle {
+  min-height: var(--control-height);
 }
 .panel-group legend {
   padding: 0;
@@ -2220,5 +2361,179 @@ a.btn {
     width: 184px;
     min-width: 184px;
     max-width: 184px;
+  }
+}
+
+/* The open item: a large window over the list, the details on the left and notes and files on the right. */
+.dialog.project-dialog {
+  width: min(1200px, calc(100vw - 2 * var(--gutter)));
+  max-width: none;
+  height: calc(100vh - 2 * var(--gutter));
+  max-height: none;
+  padding: 0;
+  overflow: hidden;
+}
+.dialog.project-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+/* The arrows to the item before and after this one, across the window's top. */
+/* The window's top bar: the arrows and their keys at one end, the item's Actions menu at the other. */
+.dialog-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  min-height: calc(var(--control-height) + 8px);
+  padding: 4px 16px;
+  border-bottom: 1px solid var(--border);
+}
+.dialog-nav {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 4px;
+}
+.dialog-actions {
+  margin-left: auto;
+}
+.dialog-nav-count {
+  margin: 0 0 0 8px;
+}
+/* The keys for the arrows, at the far end of the bar; on a phone, where there is no keyboard, they would only crowd it. */
+.dialog-nav-keys {
+  margin: 0 0 0 auto;
+}
+.dialog-nav-keys kbd {
+  display: inline-block;
+  min-width: 1.5em;
+  padding: 0 4px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  text-align: center;
+}
+@media (max-width: 899px) {
+  .dialog-nav-keys {
+    display: none;
+  }
+}
+.project-dialog .project-panel {
+  display: grid;
+  flex: 1;
+  min-height: 0;
+  grid-template-columns: minmax(0, 1fr) 380px;
+  padding: 0;
+  background: var(--bg);
+  border: none;
+  border-radius: 0;
+}
+.project-dialog .project-panel-missing {
+  display: block;
+  padding: 24px;
+}
+.panel-main {
+  min-width: 0;
+  overflow-y: auto;
+  padding: 24px 32px 0;
+}
+.project-dialog .panel-main > form > .panel-actions {
+  margin: 0 -32px;
+  padding-inline: 32px;
+}
+.panel-side {
+  min-width: 0;
+  overflow-y: auto;
+  padding: 0 16px 16px;
+  background: var(--surface);
+  border-left: 1px solid var(--border);
+}
+.panel-tabs {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  gap: 4px;
+  margin: 0 -16px 8px;
+  padding: 8px 16px 0;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+.panel-tab {
+  min-height: var(--control-height);
+  padding: 8px 12px;
+  font: inherit;
+  font-weight: 600;
+  color: var(--muted);
+  background: none;
+  border: none;
+  border-bottom: 3px solid transparent;
+  cursor: pointer;
+}
+.panel-tab[aria-selected='true'] {
+  color: var(--text);
+  border-bottom-color: var(--primary);
+}
+.tab-count {
+  font-weight: normal;
+}
+/* The tab names the section, so its own heading and rule are left to screen readers. */
+.panel-side .notes-section,
+.panel-side .files-section {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: none;
+}
+.panel-side .notes-section > h3,
+.panel-side .files-section > h3 {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+/* With room, the fields sit in two columns: Status beside Assignees, the start date beside the end date. */
+@media (min-width: 1100px) {
+  .project-dialog .panel-props {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-flow: row dense;
+    align-items: start;
+    column-gap: 32px;
+  }
+  .project-dialog .panel-props .panel-calendar {
+    grid-column: 2;
+  }
+}
+@media (max-width: 899px) {
+  .dialog.project-dialog {
+    width: 100vw;
+    height: 100vh;
+    border: none;
+    border-radius: 0;
+    overflow-y: auto;
+  }
+  .dialog.project-dialog[open] {
+    display: block;
+  }
+  .project-dialog .project-panel {
+    display: block;
+    height: auto;
+  }
+  .panel-main {
+    overflow: visible;
+    padding: 16px var(--gutter) 0;
+  }
+  .project-dialog .panel-main > form > .panel-actions {
+    margin: 0 calc(-1 * var(--gutter));
+    padding-inline: var(--gutter);
+  }
+  .panel-side {
+    overflow: visible;
+    border-top: 1px solid var(--border);
+    border-left: none;
   }
 }

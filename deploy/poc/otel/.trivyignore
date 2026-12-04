@@ -1,0 +1,9 @@
+# Findings the collector image scan accepts. Each needs a reason and an expiry, after which CI fails on it again.
+
+# GHSA-vf52-ppm4-c35w: the zstd decoder in configgrpc and confighttp lets a request exhaust memory before any auth.
+# Fixed in collector 1.71.0, but no AWS distribution built on it is out yet (v0.51.0 is the newest tag on
+# public.ecr.aws). Not reachable here: the OTLP receiver has no gRPC protocol, its HTTP protocol accepts only plain
+# and gzip bodies (compression_algorithms in otel/*.yaml), its port is not published, and the container is held to
+# 256 MB. Accepted by the repository owner on 2026-12-04. Move to the first release that ships the fix, then delete
+# this entry.
+GHSA-vf52-ppm4-c35w exp:2027-03-04

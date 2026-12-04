@@ -189,7 +189,6 @@ test('FR-1.7: a refused move from the status menu puts the card back with focus 
 });
 
 test('FR-1.7: choosing a card opens the panel, and the Actions menu archives and deletes', async ({ page, call, roadmap }) => {
-  // The panel sits beside the board only from 900 px.
   await page.setViewportSize({ width: 1280, height: 800 });
   const { hire } = await seeded(call, roadmap.id);
   await openBoard(page, roadmap.id);
@@ -199,6 +198,9 @@ test('FR-1.7: choosing a card opens the panel, and the Actions menu archives and
   await expect(board(page)).toBeVisible();
   await expectNoA11yViolations(page);
 
+  // The panel is a window over the board, so it closes before the card's menu is used.
+  await panelOf(page, 'Hire').getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(page).toHaveURL(`/r/${roadmap.id}/board`);
   await page.getByRole('button', { name: 'Actions for Hire', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Archive', exact: true }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Archived Hire.' })).toHaveText('Archived Hire.');
@@ -397,15 +399,17 @@ test('FR-1.7: Review focus 4: a Contributor whose assignment was just removed ge
   await guest.context.close();
 });
 
-test("FR-1.7: Review focus 5: moving the card of the open item updates the panel's Status, and Save then works", async ({ page, call, roadmap }) => {
+test("FR-1.7: Review focus 5: after moving a card, its panel shows the new Status, and Save then works", async ({ page, call, roadmap }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   const { hire } = await seeded(call, roadmap.id);
-  await page.goto(`/r/${roadmap.id}/board/${hire}`);
-  const panel = panelOf(page, 'Hire');
-  await panel.getByLabel('Title', { exact: true }).fill('Hire two people');
-
+  await openBoard(page, roadmap.id);
   await drag(page, 'Hire', column(page, 'In progress, 1 item'), 'In progress');
   await expect(column(page, 'In progress, 2 items')).toContainText('Hire');
+
+  await card(page, 'Hire').getByRole('link', { name: 'Hire', exact: true }).click();
+  await expect(page).toHaveURL(`/r/${roadmap.id}/board/${hire}`);
+  const panel = panelOf(page, 'Hire');
+  await panel.getByLabel('Title', { exact: true }).fill('Hire two people');
   await expect(panel.getByLabel('Status', { exact: true })).toHaveValue('in_progress');
   await expect(panel.getByLabel('Status', { exact: true }).locator('option:checked')).toHaveText('In progress');
   await expect(panel.getByLabel('Title', { exact: true })).toHaveValue('Hire two people');
@@ -519,7 +523,7 @@ test('FR-1.7: filters that match nothing at this level show the no-match message
   await expect(page.getByText('No projects match these filters.', { exact: true })).toHaveCount(0);
 });
 
-test("FR-1.7: beside the open panel at 1280 px a card's title has the card's width to itself", async ({ page, call, roadmap }) => {
+test("FR-1.7: under the open window at 1280 px a card's title has the card's width to itself", async ({ page, call, roadmap }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   const { hire } = await seeded(call, roadmap.id);
   await page.goto(`/r/${roadmap.id}/board/${hire}`);

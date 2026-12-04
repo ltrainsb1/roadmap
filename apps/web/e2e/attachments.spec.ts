@@ -8,7 +8,11 @@ useCspGuard();
 const projectUrl = (roadmapId: string, projectId: string) => `/r/${roadmapId}/projects/${projectId}`;
 const filesBase = (roadmapId: string, projectId: string) => `/api/roadmaps/${roadmapId}/projects/${projectId}/attachments`;
 const panelOf = (page: Page, title: string) => page.getByRole('region', { name: title, exact: true });
-const filesOf = (page: Page, title: string) => panelOf(page, title).getByRole('region', { name: 'Files', exact: true });
+/** Opens the panel's Files tab, which sits beside Notes, and returns the files region. */
+async function filesOf(page: Page, title: string): Promise<Locator> {
+  await panelOf(page, title).getByRole('tab', { name: /^Files\b/ }).click();
+  return panelOf(page, title).getByRole('region', { name: 'Files', exact: true });
+}
 const rowOf = (files: Locator, name: string) =>
   files.getByRole('listitem').filter({ has: files.page().getByRole('button', { name: `Download ${name}`, exact: true }) });
 const addButton = (files: Locator) => files.getByRole('button', { name: 'Add file', exact: true });
@@ -51,7 +55,7 @@ test('FR-1.4: an Admin adds a small text file: "Uploading …" shows, then its r
     await route.continue();
   });
   await p.goto(projectUrl(id, itemId));
-  const files = filesOf(p, 'Launch site');
+  const files = await filesOf(p, 'Launch site');
   await expect(files.getByText('No files yet.')).toBeVisible();
   await expect(files.getByText('Up to 25 MB each.')).toBeVisible();
 
@@ -71,7 +75,7 @@ test('FR-1.4: an Admin adds a small text file: "Uploading …" shows, then its r
   await expectNoA11yViolations(p);
 
   await p.reload();
-  await expect(rowOf(filesOf(p, 'Launch site'), 'brief.txt')).toBeVisible();
+  await expect(rowOf(await filesOf(p, 'Launch site'), 'brief.txt')).toBeVisible();
   await chief.context.close();
 });
 
@@ -81,17 +85,19 @@ test('FR-1.4: "Download {name}" saves a file with the same name and bytes, and k
   await seedFile(page, id, itemId, 'budget.csv', 'a,b\n1,2\n');
   await page.goto(projectUrl(id, itemId));
   const panel = panelOf(page, 'Launch site');
-  const files = filesOf(page, 'Launch site');
   await panel.getByLabel('Description', { exact: true }).fill('Not saved yet');
   await panel.getByRole('textbox', { name: 'Add a note', exact: true }).fill('Half a note');
+  const files = await filesOf(page, 'Launch site');
 
   const download = await downloadFrom(page, files, 'budget.csv');
   expect(download.suggestedFilename()).toBe('budget.csv');
   expect(await bytesOf(download)).toBe('a,b\n1,2\n');
 
   await expect(page).toHaveURL(projectUrl(id, itemId));
-  await expect(page.getByRole('dialog')).toHaveCount(0);
+  // No "unsaved changes" question: the project's own window is the only one open.
+  await expect(page.getByRole('dialog')).toHaveCount(1);
   await expect(panel.getByLabel('Description', { exact: true })).toHaveValue('Not saved yet');
+  await panel.getByRole('tab', { name: /^Notes\b/ }).click();
   await expect(panel.getByRole('textbox', { name: 'Add a note', exact: true })).toHaveValue('Half a note');
 });
 
@@ -105,7 +111,7 @@ test('FR-1.4: a Contributor not assigned to the item sees and downloads its file
   await seedFile(page, id, itemId, 'spec.txt', 'the spec');
 
   await p.goto(projectUrl(id, itemId));
-  const files = filesOf(p, 'Launch site');
+  const files = await filesOf(p, 'Launch site');
   await expect(rowOf(files, 'spec.txt')).toBeVisible();
   expect(await bytesOf(await downloadFrom(p, files, 'spec.txt'))).toBe('the spec');
   await expect(addButton(files)).toHaveCount(0);
@@ -113,8 +119,8 @@ test('FR-1.4: a Contributor not assigned to the item sees and downloads its file
 
   await call('PUT', `/api/roadmaps/${id}/projects/${itemId}/assignees`, { userIds: [writerId] });
   await p.reload();
-  await expect(addButton(filesOf(p, 'Launch site'))).toBeVisible();
-  await expect(filesOf(p, 'Launch site').getByRole('button', { name: 'Remove spec.txt', exact: true })).toBeVisible();
+  await expect(addButton(await filesOf(p, 'Launch site'))).toBeVisible();
+  await expect((await filesOf(p, 'Launch site')).getByRole('button', { name: 'Remove spec.txt', exact: true })).toBeVisible();
   await writer.context.close();
 });
 
@@ -122,7 +128,7 @@ test('FR-1.4: a file with the virus test string is blocked with its message and 
   const id = roadmap.id;
   const itemId = await seedProject(call, id, 'Launch site');
   await page.goto(projectUrl(id, itemId));
-  const files = filesOf(page, 'Launch site');
+  const files = await filesOf(page, 'Launch site');
   await expect(files.getByText('No files yet.')).toBeVisible();
 
   await addFiles(page, files, [{ name: 'trap.com', body: VIRUS_TEST }]);
@@ -139,7 +145,7 @@ test('FR-1.4: when the scanner is down the file is refused with "Files can\'t be
   const id = roadmap.id;
   const itemId = await seedProject(call, id, 'Launch site');
   await page.goto(projectUrl(id, itemId));
-  const files = filesOf(page, 'Launch site');
+  const files = await filesOf(page, 'Launch site');
   await addFiles(page, files, [{ name: 'later.txt', body: 'please SCANNER-DOWN now' }]);
   await expect(files.getByRole('alert')).toHaveText("Files can't be checked right now. Try again in a few minutes.");
   await expect(files.getByText('No files yet.')).toBeVisible();
@@ -153,7 +159,7 @@ test('FR-1.4: a file of 25 MB and 1 byte shows the size message and is never sen
     if (r.method() === 'POST' && r.url().includes('/attachments')) posts.push(r.url());
   });
   await page.goto(projectUrl(id, itemId));
-  const files = filesOf(page, 'Launch site');
+  const files = await filesOf(page, 'Launch site');
   await addFiles(page, files, [{ name: 'huge.bin', body: Buffer.alloc(25 * 1024 * 1024 + 1) }]);
   await expect(files.getByRole('alert')).toHaveText('huge.bin is larger than 25 MB.');
   await expect(files.getByText('No files yet.')).toBeVisible();
@@ -169,7 +175,7 @@ test('FR-1.4: "Remove", then "Remove file": the row goes, focus moves on, and th
   expect((await page.request.get(link)).status()).toBe(200);
 
   await page.goto(projectUrl(id, itemId));
-  const files = filesOf(page, 'Launch site');
+  const files = await filesOf(page, 'Launch site');
   await files.getByRole('button', { name: 'Remove one.txt', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Remove one.txt?' });
   await expect(dialog).toContainText('The file is deleted for everyone.');
@@ -192,7 +198,7 @@ test('FR-1.4: "Remove", then "Remove file": the row goes, focus moves on, and th
   await expect(addButton(files)).toBeFocused();
 
   await page.reload();
-  await expect(filesOf(page, 'Launch site').getByText('No files yet.')).toBeVisible();
+  await expect((await filesOf(page, 'Launch site')).getByText('No files yet.')).toBeVisible();
 });
 
 test('FR-1.4: an archived item lists and downloads its files and shows the archived message, with no "Add file" or "Remove"', async ({ page, call, roadmap }) => {
@@ -202,7 +208,7 @@ test('FR-1.4: an archived item lists and downloads its files and shows the archi
   await call('POST', `/api/roadmaps/${id}/projects/${itemId}/archive`);
 
   await page.goto(projectUrl(id, itemId));
-  const files = filesOf(page, 'Old season');
+  const files = await filesOf(page, 'Old season');
   await expect(files.getByText(ARCHIVED)).toBeVisible();
   await expect(rowOf(files, 'wrap-up.txt')).toBeVisible();
   expect(await bytesOf(await downloadFrom(page, files, 'wrap-up.txt'))).toBe('all done');
@@ -247,7 +253,7 @@ test('FR-1.4: at 375 px a 200-character file name causes no sideways scroll, and
   const longName = `${'n'.repeat(196)}.txt`;
   await seedFile(page, id, itemId, longName, 'long');
   await page.goto(projectUrl(id, itemId));
-  const files = filesOf(page, 'Launch site');
+  const files = await filesOf(page, 'Launch site');
   await expect(rowOf(files, longName)).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
   await expectNoA11yViolations(page);

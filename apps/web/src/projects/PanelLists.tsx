@@ -37,14 +37,10 @@ interface PanelListsProps {
   idPrefix: string;
   item: Project;
   byId: ReadonlyMap<string, Project>;
-  members: readonly MemberName[];
   values: ListValues;
   onChange: (patch: Partial<ListValues>) => void;
   /** Whether tags, links, milestones and blocked by can be changed. */
   editable: boolean;
-  /** Whether assignees can be changed; they save as soon as a box is ticked. */
-  canAssign: boolean;
-  onToggleAssignee: (userId: string, assigned: boolean) => void;
 }
 
 const REMOVE_ICON = (
@@ -68,12 +64,60 @@ const onEnter = (add: () => void) => (e: KeyboardEvent) => {
   add();
 };
 
-function Group({ legend, children }: { legend: string; children: ReactNode }) {
+const CHEVRON = (
+  <svg className="group-chevron" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
+    <path d="m3.5 6 4.5 4.5 4.5-4.5" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
+);
+
+/** Which lists someone folded away, kept in this browser so every item opens the same way. */
+const COLLAPSED_KEY = 'panel-collapsed-groups';
+function readCollapsed(): ReadonlySet<string> {
+  try {
+    const stored: unknown = JSON.parse(localStorage.getItem(COLLAPSED_KEY) ?? '[]');
+    return new Set(Array.isArray(stored) ? stored.filter((v): v is string => typeof v === 'string') : []);
+  } catch {
+    return new Set();
+  }
+}
+function writeCollapsed(collapsed: ReadonlySet<string>) {
+  try {
+    localStorage.setItem(COLLAPSED_KEY, JSON.stringify([...collapsed]));
+  } catch {
+    // Storage may be blocked; the choice then lasts until the page reloads.
+  }
+}
+
+/**
+ * One list under a heading that folds it away. The heading is a button that says whether the list is showing, and
+ * the count beside it tells what a folded list holds. A folded list stays rendered, hidden, so a half-typed entry is
+ * still there when it opens again.
+ */
+function Group({ legend, count, collapsed, onToggle, children }: { legend: string; count: number; collapsed: boolean; onToggle: () => void; children: ReactNode }) {
+  const bodyId = useId();
   return (
     <fieldset className="panel-group">
-      <legend>{legend}</legend>
-      {children}
+      <legend>
+        <button type="button" className="group-toggle" aria-expanded={!collapsed} aria-controls={bodyId} onClick={onToggle}>
+          {CHEVRON}
+          {legend}
+          {count > 0 && <span className="group-count" aria-hidden="true">{count}</span>}
+        </button>
+      </legend>
+      <div id={bodyId} className="group-body" hidden={collapsed}>
+        {children}
+      </div>
     </fieldset>
+  );
+}
+
+/** A list's add controls stay folded behind one button until asked for, so a read of the panel is not a scroll past empty forms. */
+function AddToggle({ id, label, open, onOpen, children }: { id: string; label: string; open: boolean; onOpen: () => void; children: ReactNode }) {
+  if (open) return <>{children}</>;
+  return (
+    <Button id={id} variant="link" className="add-toggle" onClick={onOpen}>
+      {label}
+    </Button>
   );
 }
 
@@ -86,9 +130,18 @@ function flatten(nodes: TreeNode[], out: Project[] = []): Project[] {
   return out;
 }
 
-/** Assignees, tags, links, milestones and "blocked by" for the open item. */
-export function PanelLists({ idPrefix, item, byId, members, values, onChange, editable, canAssign, onToggleAssignee }: PanelListsProps) {
+/** Tags, links, milestones and "blocked by" for the open item. */
+export function PanelLists({ idPrefix, item, byId, values, onChange, editable }: PanelListsProps) {
   const id = (name: string) => `${idPrefix}-${name}`;
+  const [collapsed, setCollapsed] = useState(readCollapsed);
+  const toggle = (group: string) =>
+    setCollapsed((was) => {
+      const next = new Set(was);
+      if (!next.delete(group)) next.add(group);
+      writeCollapsed(next);
+      return next;
+    });
+  const groupProps = (group: string, count: number) => ({ legend: group, count, collapsed: collapsed.has(group), onToggle: () => toggle(group) });
   const [tag, setTag] = useState('');
   const [tagError, setTagError] = useState<string | undefined>();
   const [link, setLink] = useState({ label: '', url: '' });
@@ -101,6 +154,20 @@ export function PanelLists({ idPrefix, item, byId, members, values, onChange, ed
   const [blockerError, setBlockerError] = useState<string | undefined>();
   const blockerSelect = useRef<HTMLSelectElement>(null);
   const root = useRef<HTMLDivElement>(null);
+  // Which lists have their add controls showing; opening one moves focus to its first field.
+  const [adding, setAdding] = useState<ReadonlySet<string>>(() => new Set());
+  const focusOnOpen = useRef<string | null>(null);
+  useEffect(() => {
+    const target = focusOnOpen.current;
+    focusOnOpen.current = null;
+    if (target) document.getElementById(target)?.focus();
+  }, [adding]);
+  const openAdd = (list: string, firstFieldId: string) => {
+    focusOnOpen.current = firstFieldId;
+    setAdding((open) => new Set(open).add(list));
+  };
+  /** Where focus goes when a list empties: its add field if showing, else the button that shows it. */
+  const addTarget = (list: string, fieldId: string) => (adding.has(list) ? fieldId : `${fieldId}-open`);
   // Where focus goes once the list has re-rendered, because the control that held it is gone or hidden.
   const refocus = useRef<{ list: string; index: number; fallbackId: string } | null>(null);
   useEffect(() => {
@@ -167,60 +234,43 @@ export function PanelLists({ idPrefix, item, byId, members, values, onChange, ed
     if (count < LIMITS.blockedBy) blockerSelect.current?.focus();
   };
 
-  const assigned = item.assigneeIds.map((userId) => members.find((m) => m.userId === userId)?.name).filter((n): n is string => n !== undefined);
 
   return (
     <div ref={root}>
-      <Group legend="Assignees">
-        {canAssign ? (
-          members.map((m) => (
-            <div className="check" key={m.userId}>
-              <input
-                id={id(`assignee-${m.userId}`)}
-                type="checkbox"
-                checked={item.assigneeIds.includes(m.userId)}
-                onChange={(e) => onToggleAssignee(m.userId, e.target.checked)}
-              />
-              <label htmlFor={id(`assignee-${m.userId}`)}>{m.name}</label>
-            </div>
-          ))
-        ) : (
-          <p>{assigned.length > 0 ? assigned.join(', ') : 'Unassigned'}</p>
-        )}
-      </Group>
-
-      <Group legend="Tags">
+      <Group {...groupProps('Tags', values.tags.length)}>
         {values.tags.length > 0 && (
           <ul className="entry-list">
             {values.tags.map((t) => (
               <li key={t}>
                 <span className="pill">{t}</span>
-                {editable && <RemoveButton label={`Remove tag ${t}`} list="tags" onRemove={() => removeFrom('tags', values.tags.indexOf(t), id('tag'), { tags: values.tags.filter((x) => x !== t) })} />}
+                {editable && <RemoveButton label={`Remove tag ${t}`} list="tags" onRemove={() => removeFrom('tags', values.tags.indexOf(t), addTarget('tags', id('tag')), { tags: values.tags.filter((x) => x !== t) })} />}
               </li>
             ))}
           </ul>
         )}
         {editable && values.tags.length < LIMITS.tags && (
-          <div className="add-entry">
-            <Field
-              id={id('tag')}
-              label="Add a tag"
-              value={tag}
-              maxLength={LIMITS.tagLength}
-              autoComplete="off"
-              error={tagError}
-              onChange={(e) => {
-                setTag(e.target.value);
-                setTagError(undefined);
-              }}
-              onKeyDown={onEnter(addTag)}
-            />
-            <Button onClick={addTag}>Add</Button>
-          </div>
+          <AddToggle id={`${id('tag')}-open`} label="Add a tag" open={adding.has('tags')} onOpen={() => openAdd('tags', id('tag'))}>
+            <div className="add-entry">
+              <Field
+                id={id('tag')}
+                label="Add a tag"
+                value={tag}
+                maxLength={LIMITS.tagLength}
+                autoComplete="off"
+                error={tagError}
+                onChange={(e) => {
+                  setTag(e.target.value);
+                  setTagError(undefined);
+                }}
+                onKeyDown={onEnter(addTag)}
+              />
+              <Button onClick={addTag}>Add</Button>
+            </div>
+          </AddToggle>
         )}
       </Group>
 
-      <Group legend="Links">
+      <Group {...groupProps('Links', values.links.length)}>
         {values.links.length > 0 && (
           <ul className="entry-list">
             {values.links.map((l, index) => (
@@ -228,41 +278,43 @@ export function PanelLists({ idPrefix, item, byId, members, values, onChange, ed
                 <a href={l.url} target="_blank" rel="noopener noreferrer">
                   {l.label || l.url}
                 </a>
-                {editable && <RemoveButton label={`Remove link ${l.label || l.url}`} list="links" onRemove={() => removeFrom('links', index, id('link-label'), { links: values.links.filter((_, i) => i !== index) })} />}
+                {editable && <RemoveButton label={`Remove link ${l.label || l.url}`} list="links" onRemove={() => removeFrom('links', index, addTarget('links', id('link-label')), { links: values.links.filter((_, i) => i !== index) })} />}
               </li>
             ))}
           </ul>
         )}
         {editable && values.links.length < LIMITS.links && (
-          <div className="add-entry add-entry-stack">
-            <Field
-              id={id('link-label')}
-              label="Label"
-              value={link.label}
-              maxLength={LIMITS.linkLabel}
-              autoComplete="off"
-              onChange={(e) => setLink((l) => ({ ...l, label: e.target.value }))}
-              onKeyDown={onEnter(addLink)}
-            />
-            <Field
-              id={id('link-url')}
-              label="Address"
-              value={link.url}
-              maxLength={LIMITS.linkUrl}
-              autoComplete="off"
-              error={linkError}
-              onChange={(e) => {
-                setLink((l) => ({ ...l, url: e.target.value }));
-                setLinkError(undefined);
-              }}
-              onKeyDown={onEnter(addLink)}
-            />
-            <Button onClick={addLink}>Add link</Button>
-          </div>
+          <AddToggle id={`${id('link-label')}-open`} label="Add a link" open={adding.has('links')} onOpen={() => openAdd('links', id('link-label'))}>
+            <div className="add-entry add-entry-stack">
+              <Field
+                id={id('link-label')}
+                label="Label"
+                value={link.label}
+                maxLength={LIMITS.linkLabel}
+                autoComplete="off"
+                onChange={(e) => setLink((l) => ({ ...l, label: e.target.value }))}
+                onKeyDown={onEnter(addLink)}
+              />
+              <Field
+                id={id('link-url')}
+                label="Address"
+                value={link.url}
+                maxLength={LIMITS.linkUrl}
+                autoComplete="off"
+                error={linkError}
+                onChange={(e) => {
+                  setLink((l) => ({ ...l, url: e.target.value }));
+                  setLinkError(undefined);
+                }}
+                onKeyDown={onEnter(addLink)}
+              />
+              <Button onClick={addLink}>Add link</Button>
+            </div>
+          </AddToggle>
         )}
       </Group>
 
-      <Group legend="Milestones">
+      <Group {...groupProps('Milestones', values.milestones.length)}>
         {values.milestones.length > 0 && (
           <ul className="entry-list">
             {values.milestones.map((m, index) => (
@@ -270,40 +322,42 @@ export function PanelLists({ idPrefix, item, byId, members, values, onChange, ed
                 <span>
                   {m.name} ({formatDay(m.date)})
                 </span>
-                {editable && <RemoveButton label={`Remove milestone ${m.name}`} list="milestones" onRemove={() => removeFrom('milestones', index, id('milestone-name'), { milestones: values.milestones.filter((_, i) => i !== index) })} />}
+                {editable && <RemoveButton label={`Remove milestone ${m.name}`} list="milestones" onRemove={() => removeFrom('milestones', index, addTarget('milestones', id('milestone-name')), { milestones: values.milestones.filter((_, i) => i !== index) })} />}
               </li>
             ))}
           </ul>
         )}
         {editable && values.milestones.length < LIMITS.milestones && (
-          <div className="add-entry add-entry-stack">
-            <Field
-              id={id('milestone-name')}
-              label="Name"
-              value={milestone.name}
-              maxLength={LIMITS.milestoneName}
-              autoComplete="off"
-              onChange={(e) => setMilestone((m) => ({ ...m, name: e.target.value }))}
-              onKeyDown={onEnter(addMilestone)}
-            />
-            <Field
-              id={id('milestone-date')}
-              label="Date"
-              type="date"
-              value={milestone.date}
-              error={milestoneError}
-              onChange={(e) => {
-                setMilestone((m) => ({ ...m, date: e.target.value }));
-                setMilestoneError(undefined);
-              }}
-              onKeyDown={onEnter(addMilestone)}
-            />
-            <Button onClick={addMilestone}>Add milestone</Button>
-          </div>
+          <AddToggle id={`${id('milestone-name')}-open`} label="Add a milestone" open={adding.has('milestones')} onOpen={() => openAdd('milestones', id('milestone-name'))}>
+            <div className="add-entry add-entry-stack">
+              <Field
+                id={id('milestone-name')}
+                label="Name"
+                value={milestone.name}
+                maxLength={LIMITS.milestoneName}
+                autoComplete="off"
+                onChange={(e) => setMilestone((m) => ({ ...m, name: e.target.value }))}
+                onKeyDown={onEnter(addMilestone)}
+              />
+              <Field
+                id={id('milestone-date')}
+                label="Date"
+                type="date"
+                value={milestone.date}
+                error={milestoneError}
+                onChange={(e) => {
+                  setMilestone((m) => ({ ...m, date: e.target.value }));
+                  setMilestoneError(undefined);
+                }}
+                onKeyDown={onEnter(addMilestone)}
+              />
+              <Button onClick={addMilestone}>Add milestone</Button>
+            </div>
+          </AddToggle>
         )}
       </Group>
 
-      <Group legend="Blocked by">
+      <Group {...groupProps('Blocked by', values.blockedBy.length)}>
         {values.blockedBy.length > 0 && (
           <ul className="entry-list">
             {values.blockedBy.map((blockerId, index) => {
@@ -318,7 +372,7 @@ export function PanelLists({ idPrefix, item, byId, members, values, onChange, ed
                     <RemoveButton
                       label={`Remove ${blocker?.title ?? 'Deleted item'}`}
                       list="blocked"
-                      onRemove={() => removeFrom('blocked', index, blockedId, { blockedBy: values.blockedBy.filter((x) => x !== blockerId) })}
+                      onRemove={() => removeFrom('blocked', index, addTarget('blocked', blockedId), { blockedBy: values.blockedBy.filter((x) => x !== blockerId) })}
                     />
                   )}
                 </li>
@@ -327,28 +381,30 @@ export function PanelLists({ idPrefix, item, byId, members, values, onChange, ed
           </ul>
         )}
         {editable && values.blockedBy.length < LIMITS.blockedBy && (
-          <div className="add-entry">
-            <SelectField
-              id={blockedId}
-              ref={blockerSelect}
-              label="Add an item this is blocked by"
-              value={blocker}
-              error={blockerError}
-              onChange={(e) => {
-                setBlocker(e.target.value);
-                setBlockerError(undefined);
-              }}
-            >
-              <option value="">Choose an item</option>
-              {choices.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {'\u00a0\u00a0'.repeat(c.depth - 1)}
-                  {c.title}
-                </option>
-              ))}
-            </SelectField>
-            <Button onClick={addBlocker}>Add item</Button>
-          </div>
+          <AddToggle id={`${blockedId}-open`} label="Add an item this is blocked by" open={adding.has('blocked')} onOpen={() => openAdd('blocked', blockedId)}>
+            <div className="add-entry">
+              <SelectField
+                id={blockedId}
+                ref={blockerSelect}
+                label="Add an item this is blocked by"
+                value={blocker}
+                error={blockerError}
+                onChange={(e) => {
+                  setBlocker(e.target.value);
+                  setBlockerError(undefined);
+                }}
+              >
+                <option value="">Choose an item</option>
+                {choices.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {'\u00a0\u00a0'.repeat(c.depth - 1)}
+                    {c.title}
+                  </option>
+                ))}
+              </SelectField>
+              <Button onClick={addBlocker}>Add item</Button>
+            </div>
+          </AddToggle>
         )}
       </Group>
     </div>

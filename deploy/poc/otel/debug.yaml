@@ -11,6 +11,9 @@ receivers:
       # HTTP only: the apps' exporters use OTLP/HTTP (http://otel-collector:4318).
       http:
         endpoint: 0.0.0.0:4318
+        # Plain and gzip bodies only. The apps send one or the other, and a zstd body is turned away before it is
+        # decoded: this image's zstd decoder has GHSA-vf52-ppm4-c35w, a memory exhaustion before any auth.
+        compression_algorithms: ["", "gzip"]
 
 processors:
   # First in the pipeline, so that a burst is refused before it is queued. The container's limit is 256m.

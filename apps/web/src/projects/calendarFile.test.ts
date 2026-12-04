@@ -49,7 +49,11 @@ describe('downloadItemCalendar', () => {
     await downloadItemCalendar('r 1', item({ id: 'p/1', title: 'iOS/Android launch' }));
 
     expect(fetchMock).toHaveBeenCalledWith('/api/roadmaps/r%201/projects/p%2F1/calendar.ics', { credentials: 'same-origin' });
-    expect(createObjectURL).toHaveBeenCalledWith(expect.any(Blob));
+    // The saved file is the server's answer, byte for byte. Its contents are compared rather than its class: under
+    // jsdom, Response.blob() returns Node's Blob, which on Node 22 is not the global (jsdom's) Blob.
+    expect(createObjectURL).toHaveBeenCalledTimes(1);
+    const saved = createObjectURL.mock.calls[0]?.[0] as Blob;
+    expect(await saved.text()).toBe('BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n');
     expect(clicked).toHaveLength(1);
     expect(clicked[0]?.href).toBe('blob:http://localhost/abc');
     // The server's name for it: a slash becomes "-" rather than cutting the title.

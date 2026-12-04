@@ -684,7 +684,8 @@ test('FR-1.4: an Admin adds a tag, a link and a milestone, saves, and a reload s
   await page.goto(projectUrl(id, itemId));
   const panel = panelOf(page, 'Ship it');
   // Each list's add controls are folded behind a button until asked for.
-  for (const name of ['Add a tag', 'Add a link', 'Add a milestone']) await panel.getByRole('button', { name, exact: true }).click();
+  // Each opens with focus in its first field, so the last one opened, Tags, holds focus.
+  for (const name of ['Add a milestone', 'Add a link', 'Add a tag']) await panel.getByRole('button', { name, exact: true }).click();
   await expect(panel.getByLabel('Add a tag', { exact: true })).toBeFocused();
 
   // The three validation messages.

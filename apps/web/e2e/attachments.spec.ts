@@ -97,6 +97,7 @@ test('FR-1.4: "Download {name}" saves a file with the same name and bytes, and k
   // No "unsaved changes" question: the project's own window is the only one open.
   await expect(page.getByRole('dialog')).toHaveCount(1);
   await expect(panel.getByLabel('Description', { exact: true })).toHaveValue('Not saved yet');
+  await panel.getByRole('tab', { name: /^Notes\b/ }).click();
   await expect(panel.getByRole('textbox', { name: 'Add a note', exact: true })).toHaveValue('Half a note');
 });
 

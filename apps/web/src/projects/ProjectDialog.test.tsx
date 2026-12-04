@@ -81,4 +81,24 @@ describe('ProjectDialog', () => {
     expect(k.defaultPrevented).toBe(false);
     expect(onNext).not.toHaveBeenCalled();
   });
+
+  test("Escape in a question asked inside the window answers the question, not the window", () => {
+    const onClose = vi.fn();
+    renderDialog(undefined, onClose);
+    const cancel = new Event('cancel', { cancelable: true });
+    screen.getByRole('dialog', { name: 'Discard your unsaved changes to Alpha?' }).dispatchEvent(cancel);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  test("the item's actions are in a menu on the window's bar", () => {
+    const onArchive = vi.fn();
+    render(
+      <ProjectDialog label="Alpha" actions={[{ label: 'Archive', onSelect: onArchive }]} onClose={vi.fn()}>
+        <p>Body</p>
+      </ProjectDialog>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Actions for this project' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Archive' }));
+    expect(onArchive).toHaveBeenCalledTimes(1);
+  });
 });

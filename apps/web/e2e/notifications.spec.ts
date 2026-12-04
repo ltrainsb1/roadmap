@@ -44,6 +44,8 @@ test('FR-5.1: an Admin assigns a Contributor, who sees the bell count go up, ope
 
   await rows.getByRole('link').click();
   await expect(m).toHaveURL(`/r/${id}/projects/${itemId}`);
+  // The item opens in a window over the page; closing it brings back the header.
+  await m.getByRole('region', { name: 'Launch site', exact: true }).getByRole('button', { name: 'Close', exact: true }).click();
   // Opening the row marked it read, so the bell has no count any more.
   await expect(m.getByRole('link', { name: 'Notifications', exact: true })).toBeVisible();
   await m.getByRole('link', { name: 'Notifications', exact: true }).click();

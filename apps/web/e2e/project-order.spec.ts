@@ -191,7 +191,8 @@ test('archiving shows "Archived {title}." and removes the item and its children 
   await page.goto(`/r/${id}/projects/${parent}`);
   await expect(projectRow(page, 'Old closing')).toBeVisible();
 
-  await page.getByRole('button', { name: 'Actions for Old season' }).click();
+  // The open item's own Actions menu is in its window's top bar.
+  await page.getByRole('button', { name: 'Actions for this project' }).click();
   await page.getByRole('menuitem', { name: 'Archive' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Archived Old season.' })).toHaveText('Archived Old season.');
   await expect(projectRow(page, 'Old season')).toHaveCount(0);
@@ -268,12 +269,12 @@ test('archive and delete of the open item ask before discarding unsaved edits', 
   const itemId = await seedProject(call, id, 'Alpha');
   await page.goto(`/r/${id}/projects/${itemId}`);
   await page.getByRole('region', { name: 'Alpha', exact: true }).getByLabel('Title', { exact: true }).fill('Alpha, edited');
-  await page.getByRole('button', { name: 'Actions for Alpha' }).click();
+  await page.getByRole('button', { name: 'Actions for this project' }).click();
   await page.getByRole('menuitem', { name: 'Archive' }).click();
   await expect(page.getByRole('dialog', { name: 'Discard your unsaved changes to Alpha?' })).toBeVisible();
   await page.getByRole('button', { name: 'Keep editing' }).click();
   expect((await list(call, id))[0]!.archived).toBe(false);
-  await page.getByRole('button', { name: 'Actions for Alpha' }).click();
+  await page.getByRole('button', { name: 'Actions for this project' }).click();
   await page.getByRole('menuitem', { name: 'Delete' }).click();
   await page.getByRole('button', { name: 'Discard' }).click();
   await expect(page.getByRole('dialog', { name: 'Delete Alpha?' })).toBeVisible();

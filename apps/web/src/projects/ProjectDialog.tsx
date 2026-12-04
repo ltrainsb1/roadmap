@@ -80,6 +80,12 @@ export function ProjectDialog({ label, nav, onClose, children }: { label: string
           <span className="hint dialog-nav-count">
             {nav.position} of {nav.count}
           </span>
+          {nav.count > 1 && (
+            // Screen readers hear the keys from the arrows' aria-keyshortcuts; this is the same, for the eye.
+            <span className="hint dialog-nav-keys" aria-hidden="true">
+              <kbd>K</kbd> previous, <kbd>J</kbd> next
+            </span>
+          )}
         </nav>
       )}
       {children}

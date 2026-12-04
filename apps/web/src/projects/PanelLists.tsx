@@ -64,11 +64,49 @@ const onEnter = (add: () => void) => (e: KeyboardEvent) => {
   add();
 };
 
-function Group({ legend, children }: { legend: string; children: ReactNode }) {
+const CHEVRON = (
+  <svg className="group-chevron" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
+    <path d="m3.5 6 4.5 4.5 4.5-4.5" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
+);
+
+/** Which lists someone folded away, kept in this browser so every item opens the same way. */
+const COLLAPSED_KEY = 'panel-collapsed-groups';
+function readCollapsed(): ReadonlySet<string> {
+  try {
+    const stored: unknown = JSON.parse(localStorage.getItem(COLLAPSED_KEY) ?? '[]');
+    return new Set(Array.isArray(stored) ? stored.filter((v): v is string => typeof v === 'string') : []);
+  } catch {
+    return new Set();
+  }
+}
+function writeCollapsed(collapsed: ReadonlySet<string>) {
+  try {
+    localStorage.setItem(COLLAPSED_KEY, JSON.stringify([...collapsed]));
+  } catch {
+    // Storage may be blocked; the choice then lasts until the page reloads.
+  }
+}
+
+/**
+ * One list under a heading that folds it away. The heading is a button that says whether the list is showing, and
+ * the count beside it tells what a folded list holds. A folded list stays rendered, hidden, so a half-typed entry is
+ * still there when it opens again.
+ */
+function Group({ legend, count, collapsed, onToggle, children }: { legend: string; count: number; collapsed: boolean; onToggle: () => void; children: ReactNode }) {
+  const bodyId = useId();
   return (
     <fieldset className="panel-group">
-      <legend>{legend}</legend>
-      {children}
+      <legend>
+        <button type="button" className="group-toggle" aria-expanded={!collapsed} aria-controls={bodyId} onClick={onToggle}>
+          {CHEVRON}
+          {legend}
+          {count > 0 && <span className="group-count" aria-hidden="true">{count}</span>}
+        </button>
+      </legend>
+      <div id={bodyId} className="group-body" hidden={collapsed}>
+        {children}
+      </div>
     </fieldset>
   );
 }
@@ -95,6 +133,15 @@ function flatten(nodes: TreeNode[], out: Project[] = []): Project[] {
 /** Tags, links, milestones and "blocked by" for the open item. */
 export function PanelLists({ idPrefix, item, byId, values, onChange, editable }: PanelListsProps) {
   const id = (name: string) => `${idPrefix}-${name}`;
+  const [collapsed, setCollapsed] = useState(readCollapsed);
+  const toggle = (group: string) =>
+    setCollapsed((was) => {
+      const next = new Set(was);
+      if (!next.delete(group)) next.add(group);
+      writeCollapsed(next);
+      return next;
+    });
+  const groupProps = (group: string, count: number) => ({ legend: group, count, collapsed: collapsed.has(group), onToggle: () => toggle(group) });
   const [tag, setTag] = useState('');
   const [tagError, setTagError] = useState<string | undefined>();
   const [link, setLink] = useState({ label: '', url: '' });
@@ -190,7 +237,7 @@ export function PanelLists({ idPrefix, item, byId, values, onChange, editable }:
 
   return (
     <div ref={root}>
-      <Group legend="Tags">
+      <Group {...groupProps('Tags', values.tags.length)}>
         {values.tags.length > 0 && (
           <ul className="entry-list">
             {values.tags.map((t) => (
@@ -223,7 +270,7 @@ export function PanelLists({ idPrefix, item, byId, values, onChange, editable }:
         )}
       </Group>
 
-      <Group legend="Links">
+      <Group {...groupProps('Links', values.links.length)}>
         {values.links.length > 0 && (
           <ul className="entry-list">
             {values.links.map((l, index) => (
@@ -267,7 +314,7 @@ export function PanelLists({ idPrefix, item, byId, values, onChange, editable }:
         )}
       </Group>
 
-      <Group legend="Milestones">
+      <Group {...groupProps('Milestones', values.milestones.length)}>
         {values.milestones.length > 0 && (
           <ul className="entry-list">
             {values.milestones.map((m, index) => (
@@ -310,7 +357,7 @@ export function PanelLists({ idPrefix, item, byId, values, onChange, editable }:
         )}
       </Group>
 
-      <Group legend="Blocked by">
+      <Group {...groupProps('Blocked by', values.blockedBy.length)}>
         {values.blockedBy.length > 0 && (
           <ul className="entry-list">
             {values.blockedBy.map((blockerId, index) => {

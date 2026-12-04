@@ -1117,6 +1117,31 @@ select {
 .project-panel .panel-group legend + * {
   clear: left;
 }
+/* The list's heading is a button that folds the list; it reads as a heading, with a chevron that turns when folded. */
+.group-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--control-height);
+  margin-left: -4px;
+  padding: 0 4px;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.group-toggle[aria-expanded='false'] .group-chevron {
+  transform: rotate(-90deg);
+}
+.group-count {
+  color: var(--muted);
+  font-weight: 400;
+}
+.project-panel .panel-group:has(.group-body[hidden]) {
+  margin-bottom: 0;
+}
 .add-toggle {
   min-height: var(--control-height);
 }
@@ -2363,6 +2388,26 @@ a.btn {
 }
 .dialog-nav-count {
   margin: 0 0 0 8px;
+}
+/* The keys for the arrows, at the far end of the bar; on a phone, where there is no keyboard, they would only crowd it. */
+.dialog-nav-keys {
+  margin: 0 0 0 auto;
+}
+.dialog-nav-keys kbd {
+  display: inline-block;
+  min-width: 1.5em;
+  padding: 0 4px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  text-align: center;
+}
+@media (max-width: 899px) {
+  .dialog-nav-keys {
+    display: none;
+  }
 }
 .project-dialog .project-panel {
   display: grid;

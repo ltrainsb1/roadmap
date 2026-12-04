@@ -12,6 +12,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  localStorage.clear();
 });
 
 const item = (over: Partial<Project> = {}): Project => ({
@@ -108,6 +109,35 @@ describe('ProjectPanel add controls', () => {
   test('a read-only panel offers no add buttons', () => {
     renderPanel(item());
     expect(screen.queryByRole('button', { name: 'Add a tag' })).toBeNull();
+  });
+});
+
+describe('ProjectPanel list headings', () => {
+  test('a heading folds its list, keeps a half-typed entry, and shows how many entries the list holds', () => {
+    renderPanel(item({ tags: ['web', 'q1'] }), 'admin');
+    const heading = screen.getByRole('button', { name: 'Tags' });
+    expect(heading.getAttribute('aria-expanded')).toBe('true');
+    expect(heading.textContent).toBe('Tags2');
+    // The list's own name stays "Tags", without the count.
+    expect(screen.getByRole('group', { name: 'Tags' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add a tag' }));
+    fireEvent.change(screen.getByLabelText('Add a tag'), { target: { value: 'beta' } });
+    fireEvent.click(heading);
+    expect(heading.getAttribute('aria-expanded')).toBe('false');
+    expect(document.getElementById(heading.getAttribute('aria-controls')!)!.hidden).toBe(true);
+
+    fireEvent.click(heading);
+    expect(screen.getByLabelText<HTMLInputElement>('Add a tag').value).toBe('beta');
+  });
+
+  test('a folded list stays folded for the next item opened in this browser', () => {
+    renderPanel(item(), 'admin');
+    fireEvent.click(screen.getByRole('button', { name: 'Milestones' }));
+    cleanup();
+    renderPanel(item({ id: 'p2', title: 'Other' }), 'admin');
+    expect(screen.getByRole('button', { name: 'Milestones' }).getAttribute('aria-expanded')).toBe('false');
+    expect(screen.getByRole('button', { name: 'Links' }).getAttribute('aria-expanded')).toBe('true');
   });
 });
 

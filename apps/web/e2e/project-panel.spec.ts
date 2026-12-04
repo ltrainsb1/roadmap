@@ -443,6 +443,42 @@ test('the arrows at the top of the window, and K and J, open the item before and
   await expect(panelOf(page, 'Alpha child')).toBeVisible();
 });
 
+test('a list heading folds its list, shows a count, and the list stays folded for the next item and after a reload', async ({ page, call, roadmap }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const id = roadmap.id;
+  const first = await seedProject(call, id, 'Alpha');
+  await call('PATCH', `/api/roadmaps/${id}/projects/${first}`, { version: 1, tags: ['web', 'q1'] });
+  await seedProject(call, id, 'Beta');
+  await page.goto(projectUrl(id, first));
+  const panel = panelOf(page, 'Alpha');
+  const tags = panel.getByRole('button', { name: 'Tags', exact: true });
+  await expect(tags).toHaveAttribute('aria-expanded', 'true');
+  await expect(tags).toContainText('2');
+  await expect(panel.getByText('web', { exact: true })).toBeVisible();
+
+  // A half-typed tag survives folding.
+  await panel.getByRole('button', { name: 'Add a tag', exact: true }).click();
+  await panel.getByLabel('Add a tag', { exact: true }).fill('beta');
+  await tags.click();
+  await expect(tags).toHaveAttribute('aria-expanded', 'false');
+  await expect(panel.getByText('web', { exact: true })).toBeHidden();
+  await expect(tags).toBeFocused();
+  await expectNoA11yViolations(page);
+  await page.keyboard.press('Enter');
+  await expect(tags).toHaveAttribute('aria-expanded', 'true');
+  await expect(panel.getByLabel('Add a tag', { exact: true })).toHaveValue('beta');
+  await panel.getByLabel('Add a tag', { exact: true }).fill('');
+  await tags.click();
+  await expect(tags).toHaveAttribute('aria-expanded', 'false');
+
+  // The next item opens with Tags folded, and so does the page after a reload.
+  await page.getByRole('button', { name: 'Next project', exact: true }).click();
+  await expect(panelOf(page, 'Beta').getByRole('button', { name: 'Tags', exact: true })).toHaveAttribute('aria-expanded', 'false');
+  await expect(panelOf(page, 'Beta').getByRole('button', { name: 'Links', exact: true })).toHaveAttribute('aria-expanded', 'true');
+  await page.reload();
+  await expect(panelOf(page, 'Beta').getByRole('button', { name: 'Tags', exact: true })).toHaveAttribute('aria-expanded', 'false');
+});
+
 test('unsaved edits are not thrown away silently: Escape, Close, Back to projects and the Next arrow ask first', async ({ page, call, roadmap }) => {
   // A long walk through one panel: slow, so a timeout under load names its step instead of the test's budget.
   test.slow();
